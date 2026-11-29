@@ -2991,7 +2991,7 @@ function vHorSemana() {
   if (!asegurarClases(l, addDays(l, 6))) return h + loadingView();
   const cls = clasesSem(l);
   if (isAdmin() && S.sem && S.sem.lunes === l && S.borr && (!S.sem.publicada || S.borr.generado > S.sem.publicada))
-    h += `<div class="banner click" data-act="hortab" data-v="armar"><span>${S.sem.publicada ? 'Cambiaste el armado de esta semana y todavía no lo volviste a publicar.' : 'El horario de esta semana está armado pero sin publicar: profes y alumnos todavía no lo ven.'}</span><span class="btn sm primary">Ir a publicar</span></div>`;
+    h += `<div class="banner click" data-act="hortab" data-v="armar"><span>${S.sem.publicada ? 'Cambiaste el armado de esta semana y todavía no lo volviste a publicar.' : S.sem.publicada_alumnos ? 'Publicado <b>solo para alumnos</b>: los profes todavía no ven sus clases. Cuando tengas los profes, publicá el horario completo.' : 'El horario de esta semana está armado pero sin publicar: profes y alumnos todavía no lo ven.'}</span><span class="btn sm primary">Ir a publicar</span></div>`;
   if (!cls.length) return h + `<div class="card"><div class="empty"><b>No hay clases publicadas en esta semana</b>${isAdmin() ? 'Armá el horario en “Armar horario” y publicalo.' : 'Cuando la dirección publique el horario, aparece acá.'}</div></div>`;
   const pasadas = cls.filter(c => c.materia && c.materia !== 'examen' && c.fecha < hoy());
   const sinL = pasadas.filter(c => !c.dictada_por).length;
@@ -3039,7 +3039,7 @@ function openClaseForm(id) {
 /* armado (dirección) */
 function semWkh(act) {
   const l = S.sem.lunes;
-  return `<div class="filters wkh"><button class="btn sm" data-act="${act}" data-d="-7" aria-label="Semana anterior">‹</button><span class="lbl">${rangoSem(l)}</span><button class="btn sm" data-act="${act}" data-d="7" aria-label="Semana siguiente">›</button>${l !== lunesSig() ? `<button class="btn sm ghost" data-act="${act}" data-d="0">Próxima semana</button>` : ''}<small class="muted">${S.sem.publicada ? 'Publicado el ' + fmtF(S.sem.publicada.slice(0, 10)) + ' a las ' + horaDe(S.sem.publicada) : 'Sin publicar'}</small></div>`;
+  return `<div class="filters wkh"><button class="btn sm" data-act="${act}" data-d="-7" aria-label="Semana anterior">‹</button><span class="lbl">${rangoSem(l)}</span><button class="btn sm" data-act="${act}" data-d="7" aria-label="Semana siguiente">›</button>${l !== lunesSig() ? `<button class="btn sm ghost" data-act="${act}" data-d="0">Próxima semana</button>` : ''}<small class="muted">${S.sem.publicada ? 'Publicado el ' + fmtF(S.sem.publicada.slice(0, 10)) + ' a las ' + horaDe(S.sem.publicada) : S.sem.publicada_alumnos ? 'Publicado solo para alumnos el ' + fmtF(S.sem.publicada_alumnos.slice(0, 10)) + ' a las ' + horaDe(S.sem.publicada_alumnos) : 'Sin publicar'}</small></div>`;
 }
 function vHorArmar() {
   const w = S.sem, l = w.lunes, fer = w.feriados || [], gs = gruposActivos();
@@ -3099,10 +3099,15 @@ function vBorrador() {
     h += `<div class="card" data-gid="${esc(g.id)}"><div class="card-b gbloque"><h3>${esc(g.nombre)}${g.prioridad ? pill('mejores profes', 'acc') : ''}${horasGrupo(g, cells.map(c => c.turno))}${flechasGrupo(g, gs.map(x => x.id))}</h3>${cells.length ? wkDias(cells, s => s.day, celda) : '<span class="muted">Este grupo no tiene turnos cargados.</span>'}</div></div>`;
   });
   const pend = !w.publicada || S.borr.generado > w.publicada;
+  const soloAl = !w.publicada && !!w.publicada_alumnos, pendAl = !w.publicada && (!w.publicada_alumnos || S.borr.generado > w.publicada_alumnos);
+  const cuando = t => `${fmtF(String(t).slice(0, 10))} ${new Date(t).toLocaleTimeString('es-PY', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
   h += `<div class="card"><div class="card-h"><h2>Publicar y mandar al grupo</h2></div><div class="card-b" style="display:flex;flex-direction:column;gap:12px;align-items:flex-start">
-    <p style="margin:0">${pend ? 'Al publicar, cada profe ve sus clases y los alumnos ven la materia y el tema de cada día (sin el nombre del profe).' : 'Publicado. Si cambiás algo, volvé a publicar.'}${w.publicada ? ' Si lo publicaste por error, retiralo: profes y alumnos dejan de verlo hasta que publiques de nuevo.' : ''}</p>
-    <label class="chk" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pub-avisar" ${S.ui.pubAvisar === false ? '' : 'checked'} data-ch="pub-avisar"><span>Avisar al celular de profes y alumnos al publicar</span></label>
-    <div class="actions"><button class="btn primary ${pend ? '' : 'disabled'}" data-act="publicar">${ic('check')}${w.publicada ? 'Publicar cambios' : 'Publicar horario'}</button><button class="btn" data-act="hor-png">${ic('download')}Imagen para el grupo (profes)</button><button class="btn" data-act="hor-png-al" data-v="borr">${ic('download')}Imagen para alumnos</button><button class="btn" data-act="hor-msg">${ic('wa')}Mensaje a cada profe</button>${w.publicada ? `<button class="btn ghost danger" data-act="despublicar">${ic('x')}Retirar publicación</button>` : ''}</div></div></div>`;
+    ${soloAl ? `<div class="banner" style="margin:0;width:100%"><span><b>Publicado solo para alumnos</b> el ${cuando(w.publicada_alumnos)}: ya ven la materia y el tema de cada día. Los profes todavía no ven sus clases.${pendAl ? ' Cambiaste el armado después: volvé a publicar para alumnos si querés que vean el cambio.' : ''}</span></div>` : ''}
+    <p style="margin:0">${w.publicada ? (pend ? 'Cambiaste el armado: publicá los cambios para que los vean.' : 'Publicado. Si cambiás algo, volvé a publicar.') + ' Si lo publicaste por error, retiralo: profes y alumnos dejan de verlo hasta que publiques de nuevo.'
+      : soloAl ? 'Cuando tengas los profes, tocá <b>Volver a armar → Armar respetando mis cambios</b> (los días de cada materia quedaron fijados) y después <b>Publicar horario</b>: les llega a los profes.'
+      : 'Al publicar, cada profe ve sus clases y los alumnos ven la materia y el tema de cada día (sin el nombre del profe). Si todavía no tenés los profes, podés <b>publicar solo para alumnos</b>.'}</p>
+    <label class="chk" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pub-avisar" ${S.ui.pubAvisar === false ? '' : 'checked'} data-ch="pub-avisar"><span>Avisar al celular al publicar (a los alumnos solo si su horario es nuevo o cambió)</span></label>
+    <div class="actions"><button class="btn primary ${pend ? '' : 'disabled'}" data-act="publicar">${ic('check')}${w.publicada ? 'Publicar cambios' : 'Publicar horario'}</button>${w.publicada ? '' : `<button class="btn ${pendAl ? '' : 'disabled'}" data-act="publicar-al">${ic('users')}${soloAl ? 'Volver a publicar para alumnos' : 'Publicar solo para alumnos'}</button>`}<button class="btn" data-act="hor-png">${ic('download')}Imagen para el grupo (profes)</button><button class="btn" data-act="hor-png-al" data-v="borr">${ic('download')}Imagen para alumnos</button><button class="btn" data-act="hor-msg">${ic('wa')}Mensaje a cada profe</button>${w.publicada || w.publicada_alumnos ? `<button class="btn ghost danger" data-act="despublicar">${ic('x')}Retirar publicación</button>` : ''}</div></div></div>`;
   return h;
 }
 let BK = null; // bloque del borrador en edición
@@ -3157,7 +3162,7 @@ async function fijosBorr() {
 const fijoTxt = ({ g, s }) => `${gName(g)} · ${s.day} ${dm(fDia(S.sem.lunes, s.day))} ${s.turno} · ${s.materia ? matL(s.materia) + (s.materia === 'examen' ? '' : ' — ' + (s.fp ? (s.profe ? primerN(s.profe) : 'sin profe') : 'el profe lo elige el armado')) : 'vacío'}`;
 let ARM = null; // fijados que se muestran en el diálogo de volver a armar
 function openArmar(fijos) {
-  ARM = fijos; const pub = !!S.sem.publicada;
+  ARM = fijos; const pub = !!(S.sem.publicada || S.sem.publicada_alumnos);
   openModal('Volver a armar', `${fijos.length ? `<p style="margin:0 0 8px">Tenés <b>${fijos.length} bloque${fijos.length === 1 ? '' : 's'} que cambiaste a mano</b>:</p>
     <div class="rows" style="max-height:220px;overflow:auto;margin-bottom:10px">${fijos.map(x => `<div class="row"><div class="t"><span class="fxl">${ic('pin')}</span> ${esc(fijoTxt(x))}</div></div>`).join('')}</div>
     <p class="muted" style="margin:0">Si los conservás, quedan como están y el armado reparte el resto alrededor (los profes fijados no se usan en otro grupo a esa hora).</p>` : `<p style="margin:0">Se arma de nuevo todo el borrador con la disponibilidad y las materias cargadas.</p>`}
@@ -4685,6 +4690,19 @@ const A = {
     else if (!a && b) { const pv = viaja(b, d, t); lista = sin(dd, dt); lista = lista.filter(s => !(s.day === d && s.turno === t)); lista.push({ day: d, turno: t, materia: b.materia, tema: b.tema || '', nivel: b.nivel || null, profe: pv, fm: true, fp: !!(pv && b.fp) }); }
     else { closeModal(); return; }
     closeModal(); await guardarBorr({ ...S.borr.data, [g]: lista }, a && b ? 'Materias intercambiadas' : 'Clase movida de día');
+  },
+  'publicar-al': async el => {
+    const avisar = $('#pub-avisar') ? $('#pub-avisar').checked : true, sem = S.sem.id;
+    el.classList.add('disabled');
+    // se fijan la materia y el día de cada bloque: al volver a armar con los profes, los días no se mueven
+    let cambia = false; const data = {};
+    Object.entries(S.borr?.data || {}).forEach(([g, L]) => { data[g] = Array.isArray(L) ? L.map(x => x && x.materia && !x.fm && !x.fp ? (cambia = true, { ...x, fm: true }) : x) : L; });
+    if (cambia && !(await guardarBorr(data, null))) { el.classList.remove('disabled'); return; }
+    const { data: n, error } = await S.sb.rpc('publicar_alumnos', { sem });
+    if (error) { toast(errText(error), 'error'); el.classList.remove('disabled'); return; }
+    let extra = '';
+    if (avisar) { const r = await invocar('push', { tipo: 'publicado', sem, actualizado: false }); extra = r.error ? ' No se pudo mandar el aviso al celular.' : r.enviados ? ` Aviso enviado a ${r.enviados} celular${r.enviados === 1 ? '' : 'es'} de alumnos.` : ''; }
+    toast(`Publicado para alumnos: ${n} clase${n === 1 ? '' : 's'}. Ya ven su horario; los profes todavía no.${extra}`); await load(['semana', 'clases']);
   },
   publicar: async el => {
     const avisar = $('#pub-avisar') ? $('#pub-avisar').checked : true, antes = !!S.sem.publicada, sem = S.sem.id;
