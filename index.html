@@ -1000,7 +1000,7 @@ const HASH0 = new URLSearchParams(location.hash.slice(1));
 function errText(e) {
   const m = String(e?.message || e || '');
   if (/row-level security|permission denied|violates row-level/i.test(m)) return 'No tenés permiso para hacer esto.';
-  if (e?.code === '23505' || /duplicate key/i.test(m)) return /email/.test(m) ? 'Ya hay un alumno con ese correo.' : 'Ese dato ya existe.';
+  if (e?.code === '23505' || /duplicate key/i.test(m)) return /profesores_email/.test(m) ? 'Ya hay un profe con ese correo en el plantel.' : /alumnos_email/.test(m) ? 'Ya hay un alumno con ese correo.' : /email/.test(m) ? 'Ese correo ya está cargado.' : 'Ese dato ya existe.';
   if (e?.code === '23503' || /foreign key/i.test(m)) return 'No se puede: hay datos que dependen de esto.';
   if (/Failed to fetch|NetworkError|network/i.test(m)) return 'Sin conexión. Revisá internet y probá de nuevo.';
   if (/Invalid login credentials/i.test(m)) return 'Correo o contraseña incorrectos.';
@@ -4768,6 +4768,11 @@ const A = {
   'prof-guardar': async el => {
     const id = el.dataset.id || null; const nombre = $('#pf-nom').value.trim(); const email = ($('#pf-mail').value || '').trim().toLowerCase(); const err = $('#pf-err'); const inv = !id && !!$('#pf-inv')?.checked;
     if (!nombre) { err.textContent = 'Poné el nombre.'; return; } if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'El correo no es válido.'; return; }
+    // el correo ya está en otra fila del plantel (a veces inactiva o sin entrar todavía): llevar a esa ficha en vez de duplicar
+    const otro = email && !S.prof[id]?.user_id && Object.values(S.prof).find(q => q.id !== id && (q.email || '').toLowerCase() === email);
+    if (otro) { err.innerHTML = `Ese correo ya es de <b>${esc(otro.nombre)}</b> en el plantel${otro.activo ? '' : ' (inactivo)'}${otro.user_id ? '' : ', que todavía no entró a la app'}. <button class="lnk" data-act="prof-editar" data-id="${esc(otro.id)}">Abrir su ficha</button>`; return; }
+    const al = email && Object.values(S.alumnos || {}).find(a => (a.email || '').toLowerCase() === email && a.estado !== 'baja');
+    if (al) { err.textContent = `Ese correo es de ${nombreA(al)}, que está como alumno. Para el profe usá otro correo.`; return; }
     const nv = v => { const s = String(v ?? '').trim().replace(',', '.'); if (s === '') return null; const n = Math.max(0, Math.min(10, Number(s))); return isFinite(n) ? n : null; };
     const scores = { ...(S.punt[id]?.scores || {}) }; MAT_KEYS.forEach(k => { const el = $('#pf-s-' + k); if (el) scores[k] = nv(el.value); });   // las desactivadas conservan su puntaje
     const prow = { nombre, telefono: $('#pf-tel').value.trim() || null, activo: $('#pf-act').checked }; if (!S.prof[id]?.user_id) prow.email = email || null;
