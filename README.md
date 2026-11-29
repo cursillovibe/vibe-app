@@ -78,6 +78,13 @@ En **Caja chica** (dirección y oficina; resumen en el Inicio de las dos): la pl
 - **Exportar**: **Excel** (.xlsx con título, cédula, grupo, nota, porcentaje y resultado; hoja "Por grupo") y **PDF con el logo** (A4, encabezado naranja, pie con página). Las librerías se cargan solo al exportar (SheetJS desde cdnjs; jsPDF y autotable desde jsdelivr).
 - Archivo `supabase/examen-comun.sql`.
 
+## Materias
+
+- **Horario → Materias** (dirección): lista de materias con su abreviatura, cursos y cuántos profes tienen puntaje. **Agregar materia**: nombre, abreviatura (para tablas angostas), color (el de la imagen del horario para alumnos; vista previa) y cursos donde se usa (vacío = todos). Editar: lo mismo y **Activa** (desactivada = deja de aparecer en las listas, pero el horario viejo la sigue mostrando). **Borrar** solo si nunca se usó en el horario (lo controla la base); las 6 de Ingeniería no se borran.
+- Vienen cargadas: Aritmética, Álgebra, Geometría, Trigonometría, Cálculo, Física (Ingeniería); Matemática (Becas); Castellano (Medicina y Becas); Biología, Anatomía, Química, Responsabilidad social (Medicina).
+- **Materias de la semana** (Armar horario): cada grupo muestra las materias de su curso + Examen; las demás en "Otras materias". **Plantel**: chips "Puntajes de: Ingeniería / Medicina / Becas" para ver las columnas de un curso; en Editar profe hay un puntaje por cada materia activa (las desactivadas conservan el suyo). El armado pone profe en cualquier materia si el profe tiene puntaje en ella; las reglas especiales siguen siendo de Geometría (días seguidos, profes distintos) y Aritmética/Álgebra (equidad mínima).
+- Base: tabla `materias` (codigo, nombre, corto, color, programas, orden, activa; la leen todos, también la evaluación sin cuenta; escribe solo la dirección; trigger `materias_cuidar`: el código no cambia, no se borran las de Ingeniería ni las usadas en clases, materias de la semana o borradores). `mat_nombre()` (avisos al celular) lee la tabla. Archivo `supabase/materias.sql`.
+
 ## Exportar la lista de alumnos
 
 - En **Alumnos → Exportar Excel** (dirección y oficina): se eligen los grupos (chips, "Marcar todos" / "Desmarcar todos", también "Sin grupo") y qué alumnos (activos, en inscripción, de baja o todos). Siempre van Nº, apellidos, nombres, cédula, grupo, celular, encargado y su celular, correo y estado; opcional: **datos de la ficha**, **cuotas** (pagado, vencido, pendiente) y **asistencia** (%, faltas, tardanzas).
@@ -151,6 +158,7 @@ supabase/pedir-acceso.sql  alumnos que piden acceso sin invitación (también es
 supabase/examen-comun.sql  examen común a varios grupos (también está en schema.sql)
 supabase/correccion-omr.sql  clave de respuestas y hojas leídas con la cámara (también está en schema.sql)
 supabase/simulacros.sql  simulacros del ingreso (también está en schema.sql)
+supabase/materias.sql  materias de todos los cursos (también está en schema.sql)
 omr.js                  hoja de respuestas VIBE: el PDF para imprimir y el lector de la cámara
 supabase/importar-horarios.sql  trae los datos de la app vibe-horarios
 supabase/functions/     invitar (manda invitaciones), notificar (avisa fichas nuevas) y push (avisos al celular)

@@ -723,15 +723,86 @@ const turnoHs = (g, t) => HORA_DEF[t] ? `${t} ${rangoT(g, t)}` : t;  // "Tarde 1
 // las horas de los turnos que usa el grupo, para el título del grupo en el horario
 const horasGrupo = (g, turnos) => { const ts = TURNOS.filter(t => turnos.includes(t)); return ts.length ? `<small class="g-hs">${ts.map(t => esc(turnoHs(g, t))).join(' · ')}</small>` : ''; };
 const CODE_LBL = { '-': '—', M: 'Mañana', T: 'Tarde', MT: 'Doble' };
+/* ---------- materias (tabla "materias": Horario → Materias). Mientras carga, las 6 de Ingeniería de siempre ---------- */
+const MAT_BASE = ['arit', 'alg', 'geo', 'trig', 'calc', 'fis'];
+const MATS_CHIP = { arit: { bg: '#fef3c7', fg: '#92400e' }, alg: { bg: '#dbeafe', fg: '#1e40af' }, geo: { bg: '#d1fae5', fg: '#065f46' }, trig: { bg: '#ede9fe', fg: '#5b21b6' }, calc: { bg: '#ffe4e6', fg: '#9f1239' }, fis: { bg: '#cffafe', fg: '#155e75' } };
+// colores de la imagen del horario (los de la planilla de Guido) y su letra
+const IMG_BASE = { alg: ['#000000', '#ffffff'], arit: ['#595959', '#ffffff'], trig: ['#FFFF00', '#000000'], fis: ['#FF0000', '#000000'], calc: ['#BFBFBF', '#000000'], geo: ['#70AD47', '#000000'] };
+const MAT_EXAMEN = { l: 'Examen', bg: '#e2e8f0', fg: '#334155', c: '#ffffff', activa: true, progs: [], corto: 'Examen' };
 const MATS = {
-  arit: { l: 'Aritmética', bg: '#fef3c7', fg: '#92400e' }, alg: { l: 'Álgebra', bg: '#dbeafe', fg: '#1e40af' },
-  geo: { l: 'Geometría', bg: '#d1fae5', fg: '#065f46' }, trig: { l: 'Trigonometría', bg: '#ede9fe', fg: '#5b21b6' },
-  calc: { l: 'Cálculo', bg: '#ffe4e6', fg: '#9f1239' }, fis: { l: 'Física', bg: '#cffafe', fg: '#155e75' },
-  examen: { l: 'Examen', bg: '#e2e8f0', fg: '#334155' }
+  arit: { l: 'Aritmética', corto: 'Arit.' }, alg: { l: 'Álgebra', corto: 'Álg.' }, geo: { l: 'Geometría', corto: 'Geom.' },
+  trig: { l: 'Trigonometría', corto: 'Trig.' }, calc: { l: 'Cálculo', corto: 'Cálc.' }, fis: { l: 'Física', corto: 'Fís.' }, examen: MAT_EXAMEN
 };
-const MAT_KEYS = ['arit', 'alg', 'geo', 'trig', 'calc', 'fis'];
+MAT_BASE.forEach(k => Object.assign(MATS[k], MATS_CHIP[k], { c: IMG_BASE[k][0], activa: true, progs: ['Ingeniería'], base: true }));
+const MAT_KEYS = [...MAT_BASE];   // materias activas, en orden (sin "examen")
+const hexRGB = c => { const m = /^#?([0-9a-f]{6})$/i.exec(String(c || '')); const n = m ? parseInt(m[1], 16) : 0xbfbfbf; return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const hexMix = (a, b, t) => { const x = hexRGB(a), y = hexRGB(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+const yiq = c => { const [r, g, b] = hexRGB(c); return (r * 299 + g * 587 + b * 114) / 1000; };
+function aplicarMaterias(rows) {
+  if (!Array.isArray(rows) || !rows.length) return;
+  Object.keys(MATS).forEach(k => delete MATS[k]);
+  [...rows].sort((a, b) => num(a.orden) - num(b.orden) || (a.nombre || '').localeCompare(b.nombre || '', 'es')).forEach(r => {
+    const c = /^#[0-9a-f]{6}$/i.test(r.color || '') ? r.color : '#BFBFBF';
+    const leg = IMG_BASE[r.codigo] && IMG_BASE[r.codigo][0].toLowerCase() === c.toLowerCase() ? MATS_CHIP[r.codigo] : null;   // las de siempre conservan sus colores
+    MATS[r.codigo] = { l: r.nombre, corto: r.corto || '', c, progs: r.programas || [], activa: r.activa !== false, orden: num(r.orden), base: MAT_BASE.includes(r.codigo),
+      bg: leg ? leg.bg : hexMix(c, '#ffffff', 0.8), fg: leg ? leg.fg : hexMix(c, '#000000', 0.55) };
+  });
+  MATS.examen = MAT_EXAMEN;
+  MAT_KEYS.length = 0; MAT_KEYS.push(...Object.keys(MATS).filter(k => k !== 'examen' && MATS[k].activa));
+}
 const matL = m => MATS[m]?.l || m || '';
+const matCorto = m => MATS[m]?.corto || (MATS[m]?.l || m || '').slice(0, 4);
 const mchip = (m, extra = '') => m ? `<span class="mchip" style="background:${MATS[m]?.bg || '#eee'};color:${MATS[m]?.fg || '#333'}" ${extra}>${esc(matL(m))}</span>` : '';
+// color de la materia en la imagen del horario para alumnos: [fondo, letra]
+function imgMat(k) {
+  if (k === 'examen' || !MATS[k]) return ['#ffffff', '#000000'];
+  const c = MATS[k].c || '#ffffff';
+  if (IMG_BASE[k] && IMG_BASE[k][0].toLowerCase() === c.toLowerCase()) return IMG_BASE[k];
+  return [c, yiq(c) >= 128 ? '#000000' : '#ffffff'];
+}
+// materias del curso del grupo (las que no dicen curso van en todos); si el grupo no tiene curso, todas
+function matsDe(g) {
+  const p = g?.programa || ''; if (!p) return [...MAT_KEYS];
+  const l = MAT_KEYS.filter(k => !MATS[k].progs?.length || MATS[k].progs.includes(p)); return l.length ? l : [...MAT_KEYS];
+}
+const MAT_COLORES = ['#000000', '#595959', '#BFBFBF', '#FF0000', '#FF66CC', '#FFC000', '#FFFF00', '#70AD47', '#00B050', '#00B0F0', '#4472C4', '#7030A0', '#C65911', '#843C0C'];
+function codigoMateria(nombre) {
+  let b = norm(nombre).replace(/[^a-z0-9 ]/g, ' ').trim().split(/\s+/)[0] || 'mat';
+  b = b.slice(0, 6); if (!/^[a-z]/.test(b)) b = 'm' + b; if (b.length < 2) b += 'x'; if (b === 'examen') b = 'exam';
+  let k = b, i = 2; while (MATS[k] || (S.matRows || []).some(r => r.codigo === k)) k = b + i++;
+  return k;
+}
+/* Horario → Materias (dirección) */
+function vHorMaterias() {
+  const rows = [...(S.matRows || [])].sort((a, b) => num(a.orden) - num(b.orden) || (a.nombre || '').localeCompare(b.nombre || '', 'es'));
+  const conPuntaje = k => Object.values(S.punt || {}).filter(s => typeof s.scores?.[k] === 'number').length;
+  let h = `<div class="filters" style="justify-content:space-between"><small class="muted" style="max-width:640px">Las materias de cada curso aparecen al cargar las materias de la semana de un grupo de ese curso. Para que el armado ponga profes en una materia, cargá en <b>Plantel</b> el puntaje de cada profe en esa materia.</small><button class="btn primary" data-act="mat-nueva">${ic('plus')}Agregar materia</button></div>`;
+  if (!rows.length) return h + `<div class="card"><div class="empty">No se pudieron cargar las materias. Recargá la página.</div></div>`;
+  h += `<div class="card"><div class="tw"><table><thead><tr><th>Materia</th><th>Abreviatura</th><th>Cursos</th><th class="n">Profes con puntaje</th><th>Estado</th></tr></thead><tbody>${rows.map(r => `<tr class="click" data-act="mat-editar" data-id="${esc(r.codigo)}" ${r.activa === false ? 'style="opacity:.55"' : ''}><td>${mchip(r.codigo)}<span class="muted" style="display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:middle;margin-left:8px;border:1px solid var(--line);background:${esc(r.color)}" title="Color en la imagen del horario"></span></td><td>${esc(r.corto || '—')}</td><td>${(r.programas || []).length ? r.programas.map(p => pill(p)).join(' ') : '<span class="muted">Todos</span>'}</td><td class="n">${conPuntaje(r.codigo) || '<span class="muted">0</span>'}</td><td>${r.activa === false ? pill('Desactivada') : pill('Activa', 'ok')}</td></tr>`).join('')}</tbody></table></div></div>`;
+  return h;
+}
+let MF = null;   // formulario de materia abierto
+function openMateriaForm(k) {
+  const r = k ? (S.matRows || []).find(x => x.codigo === k) : null; if (k && !r) return;
+  MF = { k: k || null, color: r?.color || MAT_COLORES[(S.matRows || []).length % MAT_COLORES.length], progs: new Set(r?.programas || []) };
+  const usada = k && (Object.values(S.clases || {}).some(c => c.materia === k));
+  openModal(k ? 'Editar materia' : 'Agregar materia', `<div class="form">
+    <div class="fld"><label for="mt-nom">Nombre *</label><input class="inp" id="mt-nom" value="${esc(r?.nombre || '')}" placeholder="Biología" data-in="mt-prev"></div>
+    <div class="fld"><label for="mt-corto">Abreviatura</label><input class="inp" id="mt-corto" value="${esc(r?.corto || '')}" placeholder="Bio." maxlength="12"><span class="hint">Para las tablas angostas (puntajes, simulacros).</span></div>
+    <div class="fld full"><label>Color en la imagen del horario</label><div class="chips" id="mt-colores">${MAT_COLORES.map(c => `<button class="chip" data-act="mt-color" data-v="${c}" aria-pressed="${MF.color.toLowerCase() === c.toLowerCase()}" title="${c}" style="width:34px;height:30px;padding:0;background:${c};border:2px solid ${MF.color.toLowerCase() === c.toLowerCase() ? 'var(--accent)' : 'var(--line)'}"></button>`).join('')}<input type="color" id="mt-color" data-ch="mt-color" value="${esc(MF.color)}" title="Otro color" style="width:40px;height:30px;border:none;background:none;padding:0"></div></div>
+    <div class="fld full"><label>Vista previa</label><div style="display:flex;gap:12px;align-items:center" id="mt-prev"></div></div>
+    <div class="fld full"><label>Cursos donde se usa</label><div class="chips">${PROGRAMAS.map(p => `<button class="chip" data-act="mt-prog" data-v="${esc(p)}" aria-pressed="${MF.progs.has(p)}">${esc(p)}</button>`).join('')}</div><span class="hint">Aparece al cargar las materias de la semana de los grupos de esos cursos. Sin ninguno marcado, aparece en todos.</span></div>
+    ${k ? `<label class="chk full"><input type="checkbox" id="mt-activa" ${r.activa !== false ? 'checked' : ''}>Activa (desmarcá si ya no se da: deja de aparecer, pero el horario viejo la sigue mostrando)</label>` : ''}
+    ${k && r && MAT_BASE.includes(k) ? `<span class="full hint muted">Es una de las de Ingeniería: no se borra. ${k === 'geo' ? 'El armado le aplica su regla de siempre (teoría y ejercicios en días seguidos, con profes distintos).' : ''}</span>` : ''}
+    <div class="full err" id="mt-err"></div></div>`,
+    `${k && !MAT_BASE.includes(k) ? `<button class="btn ghost danger" data-act="mat-borrar" data-id="${esc(k)}" style="margin-right:auto" ${usada ? 'title="Ya se usó en el horario: mejor desactivala"' : ''}>${ic('trash')}Borrar</button>` : ''}<button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="mat-guardar">${k ? 'Guardar' : 'Agregar'}</button>`);
+  matPrevia();
+}
+function matPrevia() {
+  const el = $('#mt-prev'); if (!el || !MF) return; const nom = $('#mt-nom')?.value.trim() || 'Materia'; const c = MF.color;
+  el.innerHTML = `<span class="mchip" style="background:${hexMix(c, '#ffffff', 0.8)};color:${hexMix(c, '#000000', 0.55)}">${esc(nom)}</span><span style="display:inline-block;padding:6px 14px;border:1px solid #000;background:${esc(c)};color:${yiq(c) >= 128 ? '#000' : '#fff'};font:15px Arial">${esc(nom)}-Tema</span><small class="muted">así sale en la app y en la imagen</small>`;
+  $$('#mt-colores [data-act=mt-color]').forEach(b => { const on = b.dataset.v.toLowerCase() === c.toLowerCase(); b.setAttribute('aria-pressed', String(on)); b.style.borderColor = on ? 'var(--accent)' : 'var(--line)'; });
+}
 function asisKey(g, f, t) { return g + '_' + f + '_' + (t || 'Mañana'); }
 function dkDe(f) { return DK[(new Date(f + 'T12:00:00').getDay() + 6) % 7]; }
 function lunesDe(f) { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return ymd(d); }
@@ -967,7 +1038,8 @@ const LOADERS = {
     ns.forEach(n => { const x = m[n.examen_id]; if (!x) return; x.notas[n.alumno_id] = num(n.nota); if (n.respuestas) (x.hojas ||= {})[n.alumno_id] = { resp: n.respuestas, fila: n.fila }; });
     S.exams = m; rebuild('exams');
   },
-  cfg: async () => { const { data } = await S.sb.from('config').select('valor').eq('clave', 'general').maybeSingle(); S.cfg = data?.valor || {}; },
+  cfg: async () => { const { data } = await S.sb.from('config').select('valor').eq('clave', 'general').maybeSingle(); S.cfg = data?.valor || {};
+    try { const { data: ms, error } = await S.sb.from('materias').select('*'); if (!error && ms) { S.matRows = ms; aplicarMaterias(ms); } } catch (e) { console.warn('materias', e); } },
   perfiles: async () => { S.perfiles = idx(await fetchAll('perfiles', '*', q => q.order('id'))); },
   pg: async () => { S.profeGrupos = await fetchAll('profe_grupos', '*', q => q.order('profe_id').order('grupo_id')); },
   // pedidos de cambio de profes (la dirección y la oficina ven todos; cada profe los suyos)
@@ -2843,7 +2915,7 @@ VIEWS.horario = () => {
   if (isProfe()) return vHorProfe();
   if (!ready('grupos', 'prof', 'clases')) return loadingView();
   const ncp = cambiosPend().length;
-  const tabs = isAdmin() ? [['semana', 'Semana'], ['armar', 'Armar horario'], ['cambios', 'Cambios' + (ncp ? ` (${ncp})` : '')], ['disp', 'Disponibilidad'], ['plantel', 'Plantel'], ['pago', 'Pago a profes'], ['evals', 'Evaluaciones']] : [['semana', 'Semana']];
+  const tabs = isAdmin() ? [['semana', 'Semana'], ['armar', 'Armar horario'], ['cambios', 'Cambios' + (ncp ? ` (${ncp})` : '')], ['disp', 'Disponibilidad'], ['plantel', 'Plantel'], ['materias', 'Materias'], ['pago', 'Pago a profes'], ['evals', 'Evaluaciones']] : [['semana', 'Semana']];
   if (!tabs.some(t => t[0] === S.ui.horTab)) S.ui.horTab = 'semana';
   let h = ph('Horario', isAdmin() ? 'Armá la semana, mirá quién dio cada clase y cuánto se le paga a cada profe' : 'Clases de la semana y quién da cada una');
   if (tabs.length > 1) h += `<div class="tabsbar">${tabs.map(([v, l]) => `<button data-act="hortab" data-v="${v}" aria-pressed="${S.ui.horTab === v}">${l}</button>`).join('')}</div>`;
@@ -2851,6 +2923,7 @@ VIEWS.horario = () => {
   if (t === 'armar') return h + (ready('punt', 'semana') && S.sem ? vHorArmar() : loadingView());
   if (t === 'disp') return h + (ready('semana') && S.sem ? vHorDisp() : loadingView());
   if (t === 'plantel') return h + (ready('punt') ? vHorPlantel() : loadingView());
+  if (t === 'materias') return h + vHorMaterias();
   if (t === 'cambios') return h + (ready('cambios') ? vHorCambios() : loadingView());
   if (t === 'evals') return h + vHorEval();
   if (t === 'pago') return h + (ready('punt') ? vHorPago() : loadingView());
@@ -2953,7 +3026,7 @@ function openClaseForm(id) {
   const c = S.clases[id]; if (!c) return; const ps = profsActivos(); S.clLibres = id;
   const opt = (sel, vacio) => `<option value="">${vacio}</option>` + ps.concat(sel && !S.prof[sel]?.activo && S.prof[sel] ? [S.prof[sel]] : []).map(p => `<option value="${esc(p.id)}" ${p.id === sel ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('');
   openModal('Clase', `<p class="muted" style="margin:0 0 12px">${esc(gName(c.grupo_id))} · ${fechaLarga(c.fecha)} · ${esc(turnoHs(S.grupos[c.grupo_id], c.turno))}</p><div class="form">
-    <div class="fld"><label for="cl-mat">Materia</label><select class="inp" id="cl-mat"><option value="">—</option>${Object.keys(MATS).map(k => `<option value="${k}" ${c.materia === k ? 'selected' : ''}>${MATS[k].l}</option>`).join('')}</select></div>
+    <div class="fld"><label for="cl-mat">Materia</label><select class="inp" id="cl-mat"><option value="">—</option>${Object.keys(MATS).filter(k => MATS[k].activa !== false || c.materia === k).map(k => `<option value="${k}" ${c.materia === k ? 'selected' : ''}>${esc(MATS[k].l)}</option>`).join('')}</select></div>
     <div class="fld"><label for="cl-tema">Tema</label><input class="inp" id="cl-tema" value="${esc(c.tema || '')}"></div>
     <div class="fld"><label for="cl-prof">Profe del horario</label><select class="inp" id="cl-prof">${opt(c.profesor_id, 'Sin profe')}</select></div>
     ${c.fecha >= hoy() ? libresClase(c) : ''}
@@ -2988,7 +3061,8 @@ function vHorArmar() {
     h += `<div class="card"><div class="card-h"><h2>${esc(g.nombre)} ${g.prioridad ? pill('mejores profes', 'acc') : ''}</h2><small class="${lista.length > nb ? 'bad-t' : ''}">${lista.length} materia${lista.length === 1 ? '' : 's'} · ${nb} bloque${nb === 1 ? '' : 's'}${nEx ? ` (${nEx} extra)` : ''}${lista.length > nb ? ' — sobran materias: sumá días extra o quitá materias' : ''}${!nb ? ' — cargá los turnos del grupo o sumá días extra' : ''}</small></div><div class="card-b pool">
       <div class="dias-sem"><small class="muted">Días de clase esta semana (tocá un día para sumar clases extra solo esta semana):</small><div class="chips">${DK.map(chipDia).join('')}</div></div>
       ${lista.map((it, i) => `<div class="it">${i > 0 ? `<button class="tg" data-act="pool-seg" data-g="${esc(g.id)}" data-i="${i}" aria-pressed="${!!it.seguida}" title="Va el día siguiente a la de arriba">⛓</button>` : ''}${mchip(it.mat)}<input class="inp" id="pt-${esc(g.id)}-${i}" data-ch="pool-tema" data-g="${esc(g.id)}" data-i="${i}" value="${esc(it.tema || '')}" placeholder="tema (opcional)" aria-label="Tema"><select class="inp" data-ch="pool-dia" data-g="${esc(g.id)}" data-i="${i}" aria-label="Fijar día"><option value="">Día: libre</option>${DK.map(k => `<option ${it.dia === k ? 'selected' : ''}>${k}</option>`).join('')}</select>${it.mat !== 'examen' ? `<select class="inp" data-ch="pool-nivel" data-g="${esc(g.id)}" data-i="${i}" aria-label="Nivel mínimo del profe"><option value="">Nivel: libre</option><option value="medio" ${it.nivel === 'medio' ? 'selected' : ''}>Medio (≥6)</option><option value="alto" ${it.nivel === 'alto' ? 'selected' : ''}>Alto (≥8)</option></select>` : ''}<button class="x" data-act="pool-del" data-g="${esc(g.id)}" data-i="${i}" aria-label="Quitar">${ic('trash')}</button></div>`).join('') || '<span class="muted">Sin materias cargadas: este grupo no entra en el horario de la semana.</span>'}
-      <div class="chips" style="margin-top:4px">${Object.keys(MATS).map(k => `<button class="tg" data-act="pool-add" data-g="${esc(g.id)}" data-v="${k}">+ ${MATS[k].l}</button>`).join('')}</div></div></div>`;
+      ${(() => { const mias = matsDe(g), otras = MAT_KEYS.filter(k => !mias.includes(k)), ver = !!S.ui.poolMas?.[g.id]; const b = k => `<button class="tg" data-act="pool-add" data-g="${esc(g.id)}" data-v="${k}">+ ${esc(matL(k))}</button>`;
+        return `<div class="chips" style="margin-top:4px">${[...mias, 'examen'].map(b).join('')}${otras.length ? `<button class="lnk" data-act="pool-mas" data-g="${esc(g.id)}" style="margin-left:6px">${ver ? 'Ocultar otras materias' : `Otras materias (${otras.length})`}</button>` : ''}${isAdmin() ? `<button class="lnk" data-act="mat-nueva" style="margin-left:10px">${ic('plus')}Agregar materia</button>` : ''}</div>${ver && otras.length ? `<div class="chips" style="margin-top:4px;opacity:.8">${otras.map(b).join('')}</div>` : ''}`; })()}</div></div>`;
   });
   if (sinClases.length) h += `<div class="card"><div class="card-h"><h2>Sin clases esta semana</h2><small>No entran en el armado ni en el horario (por ejemplo, grupos que todavía no empezaron)</small></div><div class="rows">${sinClases.map(g => `<div class="row"><div class="t">${esc(g.nombre)}</div><div class="r"><button class="btn sm" data-act="pool-abrir" data-g="${esc(g.id)}">${ic('plus')}Cargar materias</button></div></div>`).join('')}</div></div>`;
   const nFij = S.borr ? fijosMarcados().length : 0;
@@ -3053,7 +3127,7 @@ function openBMat(g, d, t) {
     <b style="font-size:13px">Mover a otro día (intercambia con lo que haya)</b>
     <div class="pick" style="margin:6px 0 4px">${dest.map(x => `<button data-act="bmat-mover" data-d="${x.day}" data-t="${x.turno}" ${!a?.materia && !x.s?.materia ? 'disabled' : ''}><span>${x.day} ${dm(fDia(S.sem.lunes, x.day))} · ${x.turno}</span>${x.s?.materia ? mchip(x.s.materia) : '<small class="muted">vacío</small>'}</button>`).join('') || '<p class="muted" style="margin:0">No hay otros bloques en la semana.</p>'}</div>
     <small class="muted">Cada profe queda en su día; revisalos después del cambio.</small>
-    <div style="margin-top:14px"><b style="font-size:13px">O cambiar por otra materia (mismo día)</b><div class="chips" style="margin-top:6px">${Object.keys(MATS).map(k => `<button class="tg" data-act="bmat-set" data-v="${k}" ${a?.materia === k ? 'disabled' : ''}>${MATS[k].l}</button>`).join('')}</div></div>`,
+    <div style="margin-top:14px"><b style="font-size:13px">O cambiar por otra materia (mismo día)</b><div class="chips" style="margin-top:6px">${[...matsDe(gr), 'examen', ...MAT_KEYS.filter(k => !matsDe(gr).includes(k))].map(k => `<button class="tg" data-act="bmat-set" data-v="${k}" ${a?.materia === k ? 'disabled' : ''} ${matsDe(gr).includes(k) || k === 'examen' ? '' : 'style="opacity:.6"'}>${esc(matL(k))}</button>`).join('')}</div></div>`,
     `${a?.materia ? `<button class="btn ghost danger" data-act="bmat-set" data-v="" style="margin-right:auto">Dejar vacío</button>` : ''}<button class="btn" data-act="close">Cancelar</button>`);
 }
 async function guardarBorr(data, msg, origen = 'manual') {
@@ -3180,7 +3254,6 @@ async function horarioPNG() {
 }
 
 // ---------- imagen del horario para alumnos (sin profes): una fila por día y una columna por grupo y turno, como la planilla de siempre ----------
-const IMG_MAT = { alg: ['#000000', '#ffffff'], arit: ['#595959', '#ffffff'], trig: ['#FFFF00', '#000000'], fis: ['#FF0000', '#000000'], calc: ['#BFBFBF', '#000000'], geo: ['#70AD47', '#000000'], examen: ['#ffffff', '#000000'] };
 // "MAÑANA 8hs a 12hs" · "TARDE 13:30 a 17:30hs" · "TARDE 14hs a 18hs", con las horas del grupo
 const turnoImg = (g, t) => { const [a, b] = horasT(g, t).map(hTxt), ent = v => v.endsWith(':00') ? v.slice(0, -3) : v;
   return `${t.toUpperCase()} ${ent(a)}${a.endsWith(':00') ? 'hs' : ''} a ${ent(b)}hs`; };
@@ -3235,7 +3308,7 @@ async function horarioAlumnosPNG({ l, feriados, cols }) {
       if (fer) { celda(x, y, cT, h, '#FDE8E8', '#C00000', ['FERIADO'], `bold 15px ${F}`); x += cT; return; }
       const cl = c.celda(d, t);
       if (!cl) { celda(x, y, cT, h, '#ffffff', '#000000', ['X'], `bold 15px ${F}`); x += cT; return; }
-      const [bg, fg] = IMG_MAT[cl.materia] || ['#ffffff', '#000000'];
+      const [bg, fg] = imgMat(cl.materia);
       celda(x, y, cT, h, bg, fg, envolver(texto(cl), fontDe(cl), cT - 18), fontDe(cl)); x += cT;
     }));
     y += h;
@@ -3324,6 +3397,7 @@ const EV_PUNT = [['si', 'Sí, a horario'], ['tarde', 'Un poco tarde'], ['muy_tar
 const EV_DUD = [['si', 'Sí'], ['a_medias', 'A medias'], ['no', 'No'], ['sin_dudas', 'No tuve dudas']];
 const EV_TERM = [['completa', 'Se dio todo el tema'], ['antes', 'Terminó antes de hora'], ['a_medias', 'Quedó a medias']];
 async function cargarEval() {
+  try { const { data: ms } = await S.ev.from('materias').select('codigo,nombre,corto,color,programas,orden,activa'); aplicarMaterias(ms); } catch (e) { }
   try { const { data, error } = await S.ev.rpc('eval_info', { tk: EVAL }); if (error) throw error; S.evInfo = data || { invalido: true }; }
   catch (e) { S.evInfo = { error: errText(e) }; }
   S.evR = S.evR || {}; S.evDone = S.evDone || {};
@@ -3649,8 +3723,11 @@ function vHorPlantel() {
   const ps = Object.values(S.prof).sort((a, b) => (b.activo - a.activo) || (a.nombre || '').localeCompare(b.nombre || '', 'es'));
   let h = `<div class="filters" style="justify-content:space-between"><small class="muted" style="max-width:640px">Total = Conocimiento 50% · Manejo de grupo 25% · Antigüedad 15% · Puntualidad 10%. Los puntajes y el pago por clase solo los ves vos.</small><button class="btn primary" data-act="prof-nuevo">${ic('plus')}Agregar profe</button></div>`;
   h += cardCuentasSinFila();
-  h += `<div class="card"><div class="tw"><table><thead><tr><th>Profe</th>${MAT_KEYS.map(k => `<th class="n">${MATS[k].l.slice(0, 4)}</th>`).join('')}<th class="n">Manejo</th><th class="n">Punt.</th><th class="n">Años</th><th class="n">Total</th><th class="n">Por clase</th><th>App</th><th></th></tr></thead><tbody>${ps.map(p => { const s = S.punt[p.id] || {}; const sc = s.scores || {};
-    return `<tr class="click" data-act="prof-editar" data-id="${esc(p.id)}" ${p.activo ? '' : 'style="opacity:.55"'}><td><b>${esc(p.nombre)}</b><br><small>${esc(p.email || 'sin correo')}</small></td>${MAT_KEYS.map(k => `<td class="n">${typeof sc[k] === 'number' ? sc[k] : '<span class="muted">—</span>'}</td>`).join('')}<td class="n">${num(s.manejo)}</td><td class="n">${num(s.punt)}</td><td class="n">${num(s.anios)}</td><td class="n"><b>${totalPuntaje({ scores: sc, manejo: s.manejo, punt: s.punt, anios: s.anios }).toFixed(2)}</b></td><td class="n num">${num(s.monto_clase) ? money(s.monto_clase) : '<span class="bad-t">sin cargar</span>'}</td><td>${!p.activo ? pill('Inactivo') : p.user_id ? pill('Activo', 'ok') : p.email ? pill('Sin entrar', 'pend') : pill('Sin correo')}</td><td class="n">${p.user_id === S.session.user.id ? '' : `<button class="btn sm ghost danger" data-act="prof-borrar" data-id="${esc(p.id)}" title="Borrar del plantel" aria-label="Borrar a ${esc(p.nombre)} del plantel">${ic('trash')}</button>`}</td></tr>`; }).join('') || '<tr><td colspan="14" class="muted">Todavía no hay profes en el plantel.</td></tr>'}</tbody></table></div></div>`;
+  const progs = [...new Set(MAT_KEYS.flatMap(k => MATS[k].progs || []))].filter(p => PROGRAMAS.includes(p)); const pp = progs.includes(S.ui.plantProg) ? S.ui.plantProg : '';
+  const cols = pp ? MAT_KEYS.filter(k => !MATS[k].progs?.length || MATS[k].progs.includes(pp)) : MAT_KEYS;
+  if (progs.length > 1) h += `<div class="chips" style="margin-bottom:10px"><small class="muted" style="align-self:center;margin-right:4px">Puntajes de:</small><button class="chip" data-act="plant-prog" data-v="" aria-pressed="${!pp}">Todas las materias</button>${progs.map(p => `<button class="chip" data-act="plant-prog" data-v="${esc(p)}" aria-pressed="${pp === p}">${esc(p)}</button>`).join('')}<button class="lnk" data-act="hortab" data-v="materias" style="margin-left:8px">Materias…</button></div>`;
+  h += `<div class="card"><div class="tw"><table><thead><tr><th>Profe</th>${cols.map(k => `<th class="n" title="${esc(matL(k))}">${esc(matCorto(k))}</th>`).join('')}<th class="n">Manejo</th><th class="n">Punt.</th><th class="n">Años</th><th class="n">Total</th><th class="n">Por clase</th><th>App</th><th></th></tr></thead><tbody>${ps.map(p => { const s = S.punt[p.id] || {}; const sc = s.scores || {};
+    return `<tr class="click" data-act="prof-editar" data-id="${esc(p.id)}" ${p.activo ? '' : 'style="opacity:.55"'}><td><b>${esc(p.nombre)}</b><br><small>${esc(p.email || 'sin correo')}</small></td>${cols.map(k => `<td class="n">${typeof sc[k] === 'number' ? sc[k] : '<span class="muted">—</span>'}</td>`).join('')}<td class="n">${num(s.manejo)}</td><td class="n">${num(s.punt)}</td><td class="n">${num(s.anios)}</td><td class="n"><b>${totalPuntaje({ scores: sc, manejo: s.manejo, punt: s.punt, anios: s.anios }).toFixed(2)}</b></td><td class="n num">${num(s.monto_clase) ? money(s.monto_clase) : '<span class="bad-t">sin cargar</span>'}</td><td>${!p.activo ? pill('Inactivo') : p.user_id ? pill('Activo', 'ok') : p.email ? pill('Sin entrar', 'pend') : pill('Sin correo')}</td><td class="n">${p.user_id === S.session.user.id ? '' : `<button class="btn sm ghost danger" data-act="prof-borrar" data-id="${esc(p.id)}" title="Borrar del plantel" aria-label="Borrar a ${esc(p.nombre)} del plantel">${ic('trash')}</button>`}</td></tr>`; }).join('') || `<tr><td colspan="${cols.length + 8}" class="muted">Todavía no hay profes en el plantel.</td></tr>`}</tbody></table></div></div>`;
   return h;
 }
 function openProfForm(id) {
@@ -3662,7 +3739,7 @@ function openProfForm(id) {
     <div class="fld"><label for="pf-monto">Pago por clase (Gs.)</label><input class="inp money" id="pf-monto" inputmode="numeric" value="${num(s.monto_clase) ? fmtN(s.monto_clase) : ''}"></div>
     <div class="fld"><label for="pf-anios">Años en VIBE</label><input class="inp" id="pf-anios" type="number" min="0" step="0.5" value="${num(s.anios)}"></div>
     <div class="fsec">Puntajes de 0 a 10 (vacío = no da esa materia)</div>
-    <div class="full sgrid">${MAT_KEYS.map(k => `<div class="fld"><label for="pf-s-${k}">${MATS[k].l}</label><input class="inp" id="pf-s-${k}" type="number" min="0" max="10" step="0.5" value="${typeof s.scores?.[k] === 'number' ? s.scores[k] : ''}"></div>`).join('')}
+    <div class="full sgrid">${MAT_KEYS.map(k => `<div class="fld"><label for="pf-s-${k}">${esc(MATS[k].l)}${MATS[k].progs?.length && !MATS[k].progs.includes('Ingeniería') ? ` <small class="muted">(${esc(MATS[k].progs.join(', '))})</small>` : ''}</label><input class="inp" id="pf-s-${k}" type="number" min="0" max="10" step="0.5" value="${typeof s.scores?.[k] === 'number' ? s.scores[k] : ''}"></div>`).join('')}
       <div class="fld"><label for="pf-man">Manejo de grupo</label><input class="inp" id="pf-man" type="number" min="0" max="10" step="0.5" value="${num(s.manejo)}"></div>
       <div class="fld"><label for="pf-pun">Puntualidad</label><input class="inp" id="pf-pun" type="number" min="0" max="10" step="0.5" value="${num(s.punt)}"></div></div>
     <label class="chk full"><input type="checkbox" id="pf-act" ${p.activo !== false ? 'checked' : ''}>Activo en el plantel (desmarcá si ya no da clases)</label>
@@ -4543,6 +4620,25 @@ const A = {
     if (sig === '-') delete x[d]; else x[d] = sig;
     (S.ui.poolAbiertos ||= new Set()).add(g); render(); await guardarPool(g);
   },
+  'pool-mas': el => { (S.ui.poolMas ||= {})[el.dataset.g] = !S.ui.poolMas[el.dataset.g]; render(); },
+  'plant-prog': el => { S.ui.plantProg = el.dataset.v; render(); },
+  'mat-nueva': () => openMateriaForm(),
+  'mat-editar': el => openMateriaForm(el.dataset.id),
+  'mt-color': el => { MF.color = el.dataset.v; const i = $('#mt-color'); if (i) i.value = MF.color; matPrevia(); },
+  'mt-prog': el => { const v = el.dataset.v; if (MF.progs.has(v)) MF.progs.delete(v); else MF.progs.add(v); el.setAttribute('aria-pressed', String(MF.progs.has(v))); },
+  'mat-guardar': async el => {
+    const err = t => { $('#mt-err').textContent = t; };
+    const nombre = $('#mt-nom').value.trim().replace(/\s+/g, ' '); if (!nombre) return err('Poné el nombre de la materia.');
+    if ((S.matRows || []).some(r => r.codigo !== MF.k && norm(r.nombre) === norm(nombre))) return err('Ya hay una materia con ese nombre.');
+    const row = { nombre, corto: $('#mt-corto').value.trim(), color: MF.color.toUpperCase(), programas: PROGRAMAS.filter(p => MF.progs.has(p)) };
+    if (MF.k) row.activa = $('#mt-activa').checked;
+    else { row.codigo = codigoMateria(nombre); row.orden = Math.max(0, ...(S.matRows || []).map(r => num(r.orden))) + 1; }
+    el.classList.add('disabled');
+    const ok = await run(MF.k ? S.sb.from('materias').update(row).eq('codigo', MF.k) : S.sb.from('materias').insert(row), MF.k ? 'Materia guardada' : `Materia agregada: ${nombre}`);
+    el.classList.remove('disabled'); if (!ok) return;
+    closeModal(); await load(['cfg']);
+  },
+  'mat-borrar': el => { const k = el.dataset.id; confirmDlg(`¿Borrar la materia "${matL(k)}"? Si ya se usó en el horario no se puede: desactivala.`, 'Borrar materia', async () => { if (await run(S.sb.from('materias').delete().eq('codigo', k), 'Materia borrada')) await load(['cfg']); }); },
   'pool-add': async el => { const g = el.dataset.g; (S.pool[g] ||= []).push({ mat: el.dataset.v, tema: '' }); render(); await guardarPool(g); },
   'pool-del': async el => { const g = el.dataset.g; S.pool[g] = (S.pool[g] || []).filter((_, i) => i !== +el.dataset.i); render(); await guardarPool(g); },
   'pool-seg': async el => { const g = el.dataset.g, it = (S.pool[g] || [])[+el.dataset.i]; if (!it) return; it.seguida = !it.seguida; render(); await guardarPool(g); },
@@ -4655,7 +4751,7 @@ const A = {
     const id = el.dataset.id || null; const nombre = $('#pf-nom').value.trim(); const email = ($('#pf-mail').value || '').trim().toLowerCase(); const err = $('#pf-err'); const inv = !id && !!$('#pf-inv')?.checked;
     if (!nombre) { err.textContent = 'Poné el nombre.'; return; } if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'El correo no es válido.'; return; }
     const nv = v => { const s = String(v ?? '').trim().replace(',', '.'); if (s === '') return null; const n = Math.max(0, Math.min(10, Number(s))); return isFinite(n) ? n : null; };
-    const scores = {}; MAT_KEYS.forEach(k => { scores[k] = nv($('#pf-s-' + k).value); });
+    const scores = { ...(S.punt[id]?.scores || {}) }; MAT_KEYS.forEach(k => { const el = $('#pf-s-' + k); if (el) scores[k] = nv(el.value); });   // las desactivadas conservan su puntaje
     const prow = { nombre, telefono: $('#pf-tel').value.trim() || null, activo: $('#pf-act').checked }; if (!S.prof[id]?.user_id) prow.email = email || null;
     el.classList.add('disabled');
     const p = await run(id ? S.sb.from('profesores').update(prow).eq('id', id).select().single() : S.sb.from('profesores').insert(prow).select().single());
@@ -4885,6 +4981,7 @@ const A = {
   }
 };
 const IN = {
+  'mt-prev': () => { matPrevia(); const e = $('#mt-err'); if (e) e.textContent = ''; },
   q: el => { S.ui.q = el.value; sched(); },
   actQ: el => { S.ui.actQ = el.value; sched(); },
   pf: el => { const it = PF.items[+el.dataset.i]; if (!it) return; const k = el.dataset.k; it[k] = k === 'monto' ? parseMoney(el.value) : el.value; const t = $('#pf-total'); if (t) t.textContent = 'Total ' + money(sum(PF.items.map(i => i.monto))); },
@@ -4905,6 +5002,7 @@ const CH = {
   fGrupo: el => { S.ui.fGrupo = el.value; render(); },
   fEstado: el => { S.ui.fEstado = el.value; render(); },
   axEstado: () => axCuenta(),
+  'mt-color': el => { if (MF) { MF.color = el.value; matPrevia(); } },
   fDeuda: el => { S.ui.fDeuda = el.checked; render(); },
   asisFecha: el => { const v = el.value || hoy(); if (S.draftAsis?.dirty) { el.value = S.ui.asisFecha; confirmDlg('La lista tiene cambios sin guardar. ¿Descartarlos?', 'Descartar', () => { S.draftAsis = null; S.ui.asisFecha = v; render(); }); return; } S.ui.asisFecha = v; render(); },
   histGrupo: el => { S.ui.histGrupo = el.value; render(); },
