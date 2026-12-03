@@ -109,6 +109,13 @@ En **Caja chica** (dirección y oficina; resumen en el Inicio de las dos): la pl
 - **Orden de los grupos**: la dirección mueve cada grupo con las flechas **▲▼** de su bloque, en el borrador (Armar horario) y en la Semana publicada. Sube o baja entre los grupos que se ven en esa pantalla; el orden se guarda para todos (`grupos.orden`, con `ordenar_grupos()`), y lo siguen la imagen para el grupo, los mensajes y las listas. No cambia quién recibe los mejores profes (eso es "prioridad"). Reordenar no se anota en la Actividad. Archivo `supabase/orden-grupos.sql`.
 - **Horas de clase de cada grupo**: en **Editar grupo → Horas de clase** se pone a qué hora empieza y termina la mañana y la tarde de ese grupo (sin cargar: 8:00 a 12:00 y 13:30 a 17:30). Se guardan en `grupos.horas` (`{"Mañana":{"ini":"08:00","fin":"12:00"},"Tarde":{"ini":"14:00","fin":"18:00"}}`; la base no acepta un fin antes del inicio). Salen en el título de cada grupo en el horario, en la imagen para alumnos y para profes, en el mensaje a cada profe, en Mi horario (alumno) y en las clases del profe; los avisos al celular de la noche y la mañana dicen esa hora, los de marcar entrada y salida llegan a esa hora, y la evaluación de la clase abre a esa hora. Archivo `supabase/horas-grupo.sql`.
 
+## Clases que perdió cada alumno
+
+- Cuando a un alumno le ponen **ausente** (o **justificada**) en una lista, en su ficha → pestaña **Asistencia** aparece **Clases que perdió**: día, turno y la **materia y el tema** que tenía su grupo ese día en el horario, con un resumen por materia. Sirve para saber qué le falta recuperar.
+- Lo ven la oficina y la dirección, los profes que dan clase en su grupo (en Mis alumnos) y el propio alumno en **Mi asistencia** ("Clases que perdiste"). Nunca se muestra el profe de la clase.
+- Sale del horario publicado: si se corrige el tema de ese día, se ve el tema corregido. Si ese día no había clase en el horario, lo dice.
+- Base: función `clases_perdidas(alumno)` (cruza `asistencia` con `clases`; solo devuelve datos a quien puede ver al alumno). Archivo `supabase/clases-perdidas.sql`.
+
 ## Descuentos y cuotas por mes
 
 - En **Editar alumno → Grupo y pagos**: **Descuento por cuota (Gs.)**, un monto fijo que se resta de cada cuota mensual (no de la matrícula). Reemplaza al descuento en %: el campo de % solo aparece en los alumnos que ya lo tenían, y al cargar un descuento en Gs. el % se borra. **Cuota especial** reemplaza la cuota del grupo; ahora acepta 0 (beca completa).
@@ -170,6 +177,7 @@ supabase/simulacros.sql  simulacros del ingreso (también está en schema.sql)
 supabase/materias.sql  materias de todos los cursos (también está en schema.sql)
 supabase/publicar-alumnos.sql  publicar el horario solo para alumnos (también está en schema.sql)
 supabase/descuentos-mes.sql  descuento por cuota en Gs. y ajustes de cuotas por mes (también está en schema.sql)
+supabase/clases-perdidas.sql  clases que perdió cada alumno (también está en schema.sql)
 omr.js                  hoja de respuestas VIBE: el PDF para imprimir y el lector de la cámara
 supabase/importar-horarios.sql  trae los datos de la app vibe-horarios
 supabase/functions/     invitar (manda invitaciones), notificar (avisa fichas nuevas) y push (avisos al celular)
