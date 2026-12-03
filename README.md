@@ -109,6 +109,14 @@ En **Caja chica** (dirección y oficina; resumen en el Inicio de las dos): la pl
 - **Orden de los grupos**: la dirección mueve cada grupo con las flechas **▲▼** de su bloque, en el borrador (Armar horario) y en la Semana publicada. Sube o baja entre los grupos que se ven en esa pantalla; el orden se guarda para todos (`grupos.orden`, con `ordenar_grupos()`), y lo siguen la imagen para el grupo, los mensajes y las listas. No cambia quién recibe los mejores profes (eso es "prioridad"). Reordenar no se anota en la Actividad. Archivo `supabase/orden-grupos.sql`.
 - **Horas de clase de cada grupo**: en **Editar grupo → Horas de clase** se pone a qué hora empieza y termina la mañana y la tarde de ese grupo (sin cargar: 8:00 a 12:00 y 13:30 a 17:30). Se guardan en `grupos.horas` (`{"Mañana":{"ini":"08:00","fin":"12:00"},"Tarde":{"ini":"14:00","fin":"18:00"}}`; la base no acepta un fin antes del inicio). Salen en el título de cada grupo en el horario, en la imagen para alumnos y para profes, en el mensaje a cada profe, en Mi horario (alumno) y en las clases del profe; los avisos al celular de la noche y la mañana dicen esa hora, los de marcar entrada y salida llegan a esa hora, y la evaluación de la clase abre a esa hora. Archivo `supabase/horas-grupo.sql`.
 
+## Descuentos y cuotas por mes
+
+- En **Editar alumno → Grupo y pagos**: **Descuento por cuota (Gs.)**, un monto fijo que se resta de cada cuota mensual (no de la matrícula). Reemplaza al descuento en %: el campo de % solo aparece en los alumnos que ya lo tenían, y al cargar un descuento en Gs. el % se borra. **Cuota especial** reemplaza la cuota del grupo; ahora acepta 0 (beca completa).
+- En la cuenta del alumno (pestaña Cuenta), cada ítem del plan tiene **Ajustar**: cambia la cuota y/o el descuento **solo de ese mes** (también la matrícula), con un motivo opcional que el alumno no ve. Muestra en vivo cuánto paga ese mes y, si ya pagó, cuánto le falta o cuánto pagó de más. Lo que se deja igual a lo normal no se guarda: sigue a la ficha (si después cambia el descuento general, ese mes lo toma). **Volver a lo normal** borra el ajuste.
+- En la tabla se ve de dónde sale cada monto ("350.000 − 50.000") y una etiqueta en los meses ajustados. El alumno ve el monto y el descuento en Mis cuotas, sin el motivo.
+- El descuento general vale para todas las cuotas del plan, también las que ya pagó; un mes pagado sigue "Pagado".
+- Base: `alumnos.descuento_monto` y `alumnos.ajustes` (`{grupo: {ítem: {cuota, desc, motivo}}}`, validado por `ajustes_validos`). Solo la oficina y la dirección los cambian. En Actividad: "Ajustó las cuotas de …". Archivo `supabase/descuentos-mes.sql`.
+
 ## Recibo como imagen
 
 - En el recibo (al cobrar o desde Cobros), **Enviar imagen por WhatsApp** manda la imagen del recibo (logo, N°, monto en números y letras, sello verde **PAGADO**, fecha, alumno y CI, concepto, grupo, forma de pago, saldo del curso —"Al día" en verde—, quién lo cobró). En el **celu** se abre el menú para compartir: se elige WhatsApp y el chat del encargado o del alumno (WhatsApp no deja elegir el chat desde un link). En la **compu** se copia la imagen y se abre el chat del encargado (o del alumno): se pega con Ctrl+V y se envía. Si el navegador no deja copiar, se descarga. Sin teléfono cargado, "Compartir imagen". La imagen se prepara al abrir el recibo. El envío solo de texto se reemplazó por esto ("Copiar texto" sigue). El alumno ve su recibo y lo descarga como imagen.
@@ -161,6 +169,7 @@ supabase/correccion-omr.sql  clave de respuestas y hojas leídas con la cámara 
 supabase/simulacros.sql  simulacros del ingreso (también está en schema.sql)
 supabase/materias.sql  materias de todos los cursos (también está en schema.sql)
 supabase/publicar-alumnos.sql  publicar el horario solo para alumnos (también está en schema.sql)
+supabase/descuentos-mes.sql  descuento por cuota en Gs. y ajustes de cuotas por mes (también está en schema.sql)
 omr.js                  hoja de respuestas VIBE: el PDF para imprimir y el lector de la cámara
 supabase/importar-horarios.sql  trae los datos de la app vibe-horarios
 supabase/functions/     invitar (manda invitaciones), notificar (avisa fichas nuevas) y push (avisos al celular)
