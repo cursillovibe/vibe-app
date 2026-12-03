@@ -167,6 +167,12 @@ tr.click:hover td{background:var(--sunken)}
 .pill.late{background:var(--late-soft);color:var(--late)}
 .pill.acc{background:var(--accent-soft);color:var(--accent-ink)}
 .bad-t{color:var(--bad)} .ok-t{color:var(--ok)}
+.aj-tag{display:inline-block;margin-top:2px;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent-ink);white-space:nowrap}
+.aj-acc{display:flex;gap:6px;justify-content:flex-end;flex-wrap:nowrap}
+.aj-res{padding:10px 12px;border-radius:10px;background:var(--sunken);line-height:1.5}
+.cta td.n{white-space:nowrap}
+.pd-res{display:flex;flex-wrap:wrap;align-items:center;gap:6px 4px;padding-top:12px;padding-bottom:12px}
+.pd-n{margin:0 10px 0 4px;font-size:13px}
 
 /* bars */
 .bar{height:6px;border-radius:99px;background:var(--sunken);overflow:hidden;min-width:60px}
@@ -631,7 +637,7 @@ const S = {
         horTab: 'semana', horLunes: '', armLunes: '', pagoMes: hoy().slice(0, 7), pagoVer: '' },
   draftAsis: null, draftExam: null,
   // horario
-  prof: {}, punt: {}, clases: {}, clRango: null, tareas: {}, act: [], actKey: null, actAl: {}, marcas: {}, mRango: null, caja: {}, miProf: null, sem: null, dispRows: [], pool: {}, borr: null, semProf: null, miDisp: null, miHor: []
+  prof: {}, punt: {}, clases: {}, clRango: null, tareas: {}, act: [], actKey: null, actAl: {}, perd: {}, marcas: {}, mRango: null, caja: {}, miProf: null, sem: null, dispRows: [], pool: {}, borr: null, semProf: null, miDisp: null, miHor: []
 };
 const rol = () => S.perfil?.rol || '';
 const isAdmin = () => rol() === 'admin';
@@ -648,7 +654,8 @@ const mapG = r => ({ id: r.id, nombre: r.nombre, programa: r.programa || '', hor
   dias: r.dias && typeof r.dias === 'object' ? r.dias : {}, horas: r.horas && typeof r.horas === 'object' ? r.horas : {}, prioridad: !!r.prioridad, orden: num(r.orden), descripcion: r.descripcion || '' });
 const mapA = r => ({ id: r.id, userId: r.user_id, email: r.email || '', nombre: r.nombre || '', apellido: r.apellido || '', ci: r.ci || '', fechaNac: r.fecha_nac || '', tel: r.tel || '', ciudad: r.ciudad || '', colegio: r.colegio || '',
   encargado: r.encargado || '', encargadoTel: r.encargado_tel || '', programa: r.programa || '', linkId: r.link_id || '', ficha: r.ficha || {}, fichaCompleta: !!r.ficha_completa, fichaFecha: r.ficha_fecha || '', grupoId: r.grupo_id || '', estado: r.estado,
-  desc: num(r.descuento), cuotaEsp: r.cuota_especial, matExon: !!r.mat_exonerada, obs: r.obs || '', inscripcion: (r.creado || '').slice(0, 10),
+  desc: num(r.descuento), descMonto: num(r.descuento_monto), ajustes: r.ajustes && typeof r.ajustes === 'object' && !Array.isArray(r.ajustes) ? r.ajustes : {},
+  cuotaEsp: r.cuota_especial, matExon: !!r.mat_exonerada, obs: r.obs || '', inscripcion: (r.creado || '').slice(0, 10),
   grupoPedido: r.grupo_pedido || '', coincideId: r.coincide_id || '', pidioAcceso: r.pidio_acceso || '' });
 const mapP = r => ({ id: r.id, nro: r.nro, alumnoId: r.alumno_id, grupoId: r.grupo_id, itemId: r.item, concepto: r.concepto, monto: num(r.monto), fecha: r.fecha, metodo: r.metodo, obs: r.obs || '', por: r.registrado_por, creado: r.creado, paraCaja: num(r.para_caja) });
 
@@ -672,11 +679,25 @@ const faltaFicha = () => Object.values(S.alumnos).filter(a => a.pidioAcceso && a
 const invitados = () => Object.values(S.alumnos).filter(a => a.estado === 'invitado' && !a.pidioAcceso).sort(cmpA);
 const gName = id => S.grupos[id]?.nombre || 'Sin grupo';
 
-function debido(a, it) {
-  if (it.id === 'mat') return a.matExon ? 0 : num(it.monto);
-  if (a.cuotaEsp !== undefined && a.cuotaEsp !== null && a.cuotaEsp !== '') return num(a.cuotaEsp);
-  return Math.round(num(it.monto) * (1 - Math.min(100, num(a.desc)) / 100));
+// Cuánto debe el alumno en cada ítem del plan. Lo normal sale de la ficha (cuota especial, descuento por cuota en Gs.
+// o el % viejo, matrícula exonerada); un ajuste del mes (alumnos.ajustes[grupo][ítem]) cambia la cuota y/o el descuento solo de ese ítem.
+const tieneEsp = a => a.cuotaEsp !== undefined && a.cuotaEsp !== null && a.cuotaEsp !== '';
+const ajusteDe = (a, it) => a.ajustes?.[a.grupoId]?.[it.id] || null;
+function cuotaNormal(a, it) { if (it.id === 'mat') return a.matExon ? 0 : num(it.monto); return tieneEsp(a) ? num(a.cuotaEsp) : num(it.monto); }
+function descNormal(a, it, base) {
+  if (it.id === 'mat') return 0;
+  if (num(a.descMonto) > 0) return Math.min(base, num(a.descMonto));
+  return tieneEsp(a) ? 0 : base - Math.round(base * (1 - Math.min(100, num(a.desc)) / 100));   // el % no se aplicaba sobre la cuota especial
 }
+function detalleCuota(a, it) {
+  const aj = ajusteDe(a, it); const base = aj && aj.cuota != null ? num(aj.cuota) : cuotaNormal(a, it);
+  const desc = Math.min(base, aj && aj.desc != null ? num(aj.desc) : descNormal(a, it, base));
+  return { base, desc, deb: Math.max(0, base - desc), aj };
+}
+const debido = (a, it) => detalleCuota(a, it).deb;
+const descTxt = a => num(a.descMonto) > 0 ? 'descuento de ' + money(a.descMonto) + ' por cuota' : num(a.desc) ? num(a.desc) + '% de descuento' : '';
+// debajo del monto: de dónde sale (cuota − descuento) cuando no es la cuota del grupo tal cual
+const subMonto = i => i.desc > 0 ? `<br><small class="muted">${fmtN(i.base)} − ${fmtN(i.desc)}</small>` : i.base !== num(i.monto) ? `<br><small class="muted">del grupo: ${fmtN(i.monto)}</small>` : '';
 function vencDe(a, it) {
   const dp = a.ficha?.dia_pago; if (!it.venc || it.id === 'mat' || !dp) return it.venc || '';
   const [y, m] = it.venc.split('-').map(Number); const ult = new Date(y, m, 0).getDate();
@@ -687,10 +708,10 @@ function cuenta(a) {
   const g = S.grupos[a.grupoId]; const plan = Array.isArray(g?.plan) ? g.plan.map(it => ({ ...it, venc: vencDe(a, it) })) : []; const t = hoy();
   const pagosA = (S.idx.pagosByAlumno[a.id] || []).filter(p => p.grupoId === a.grupoId);
   const items = plan.map(it => {
-    const deb = debido(a, it); const pag = sum(pagosA.filter(p => p.itemId === it.id).map(p => p.monto));
+    const dc = detalleCuota(a, it); const deb = dc.deb; const pag = sum(pagosA.filter(p => p.itemId === it.id).map(p => p.monto));
     const saldo = Math.max(0, deb - pag);
     let est = deb === 0 ? 'exento' : saldo === 0 ? 'pagado' : (it.venc && it.venc < t ? 'vencido' : 'pendiente');
-    return { ...it, deb, pag, saldo, est };
+    return { ...it, deb, base: dc.base, desc: dc.desc, aj: dc.aj, pag, saldo, est };
   });
   const venc = items.filter(i => i.est === 'vencido');
   return { items, vencido: sum(venc.map(i => i.saldo)), nVenc: venc.length, pendiente: sum(items.filter(i => i.est === 'pendiente').map(i => i.saldo)),
@@ -1164,7 +1185,7 @@ async function entrar() {
   } finally { entrando = false; }
 }
 function limpiar() { if (S.rt && S.sb) { try { S.sb.removeChannel(S.rt); } catch (e) { } } S.rt = null; S.push = null; S.pushRes = null; if (S.rtPend) S.rtPend.clear(); Object.assign(S, { session: null, perfil: null, grupos: {}, alumnos: {}, pagos: {}, asis: {}, exams: {}, sims: {}, cfg: {}, perfiles: {}, profeGrupos: [], cambios: {}, oTurnos: {}, oDisp: [], oMontos: {}, oSem: null, oMiDisp: null, oDispDraft: null, oRango: null, resultados: {}, loaded: {}, needPassword: false, draftAsis: null, draftExam: null, selAlumno: null, selGrupo: null,
-  prof: {}, punt: {}, clases: {}, clRango: null, tareas: {}, act: [], actKey: null, actAl: {}, marcas: {}, mRango: null, caja: {}, miProf: null, sem: null, dispRows: [], pool: {}, borr: null, semProf: null, miDisp: null, miHor: [] }); S.ui.armLunes = ''; S.ui.horLunes = ''; }
+  prof: {}, punt: {}, clases: {}, clRango: null, tareas: {}, act: [], actKey: null, actAl: {}, perd: {}, marcas: {}, mRango: null, caja: {}, miProf: null, sem: null, dispRows: [], pool: {}, borr: null, semProf: null, miDisp: null, miHor: [] }); S.ui.armLunes = ''; S.ui.horLunes = ''; }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.perfil && Date.now() - S.lastLoad > 60000 && !ocupado()) load(); else if (document.visibilityState === 'visible') aplicarRemoto(); if (document.visibilityState === 'visible' && S.perfil) pushRevisar(); });
 
 /* ---------- UI base ---------- */
@@ -1450,7 +1471,7 @@ VIEWS['mis-cuotas'] = () => {
   const a = yo(); const c = cuenta(a); const pagos = S.idx.pagosByAlumno[a.id] || [];
   let h = ph('Mis cuotas', esc(gName(a.grupoId)));
   h += `<div class="kpis">${kpi('Vencido', money(c.vencido), c.nVenc ? c.nVenc + ' cuota(s)' : 'nada vencido', c.vencido ? 'bad' : '')}${kpi('Por vencer', money(c.pendiente), '')}${kpi('Pagado', money(c.pagado), pagos.length + ' pago(s)')}</div>`;
-  h += `<div class="card"><div class="card-h"><h2>Estado de cuenta</h2>${a.desc ? pill(num(a.desc) + '% de descuento', 'acc') : ''}</div>${c.items.length ? `<div class="tw"><table><thead><tr><th>Concepto</th><th>Vence</th><th class="n">Monto</th><th class="n">Pagado</th><th class="n">Saldo</th><th>Estado</th></tr></thead><tbody>${c.items.map(i => `<tr><td>${esc(i.concepto)}</td><td>${fmtF(i.venc)}</td><td class="n">${money(i.deb)}</td><td class="n">${i.pag ? money(i.pag) : '—'}</td><td class="n num ${i.est === 'vencido' ? 'bad-t' : ''}">${i.saldo ? money(i.saldo) : '—'}</td><td>${estItem(i)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Todavía no tenés un plan de pagos asignado.</div>'}</div>`;
+  h += `<div class="card"><div class="card-h"><h2>Estado de cuenta</h2>${descTxt(a) ? pill(descTxt(a)[0].toUpperCase() + descTxt(a).slice(1), 'acc') : ''}</div>${c.items.length ? `<div class="tw"><table class="cta"><thead><tr><th>Concepto</th><th>Vence</th><th class="n">Monto</th><th class="n">Pagado</th><th class="n">Saldo</th><th>Estado</th></tr></thead><tbody>${c.items.map(i => `<tr><td>${esc(i.concepto)}</td><td>${fmtF(i.venc)}</td><td class="n">${money(i.deb)}${subMonto(i)}</td><td class="n">${i.pag ? money(i.pag) : '—'}</td><td class="n num ${i.est === 'vencido' ? 'bad-t' : ''}">${i.saldo ? money(i.saldo) : '—'}</td><td>${estItem(i)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Todavía no tenés un plan de pagos asignado.</div>'}</div>`;
   h += `<div class="card"><div class="card-h"><h2>Mis pagos y recibos</h2></div><div class="rows">${pagos.map(p => `<div class="row click" data-act="recibo" data-id="${esc(p.id)}"><div class="t">${esc(p.concepto)}<small>${fmtF(p.fecha)} · ${esc(p.metodo)} · Recibo N° ${String(p.nro).padStart(5, '0')}</small></div><div class="r"><span class="num">${money(p.monto)}</span>${ic('receipt')}</div></div>`).join('') || '<div class="empty">Todavía no hay pagos registrados.</div>'}</div></div>`;
   if (S.cfg.transf) h += `<div class="card"><div class="card-h"><h2>Para pagar por transferencia</h2></div><div class="card-b" style="white-space:pre-line">${esc(S.cfg.transf)}</div></div>`;
   return h;
@@ -1467,7 +1488,8 @@ VIEWS['mi-asistencia'] = () => {
   const a = yo(); const as = asisAlumno(a);
   let h = ph('Mi asistencia', as.pct == null ? '' : `Asistencia: <b>${as.pct}%</b>`);
   h += `<div class="kpis">${kpi('Presente', as.P, '')}${kpi('Tarde', as.T, '')}${kpi('Ausente', as.A, '', as.A ? 'bad' : '')}${kpi('Justificada', as.J, '')}</div>`;
-  h += `<div class="card"><div class="card-h"><h2>Clase por clase</h2><div class="cnt"><span><i class="dot d-P"></i>Presente</span><span><i class="dot d-T"></i>Tarde</span><span><i class="dot d-A"></i>Ausente</span><span><i class="dot d-J"></i>Justificada</span></div></div><div class="card-b">${as.marcas.length ? `<div class="strip">${as.marcas.map(m => `<i class="d-${m.m}" title="${fmtF(m.f)}"></i>`).join('')}</div>${as.faltas.length ? `<p style="margin:14px 0 0"><b>Faltas:</b> ${as.faltas.slice().reverse().map(fmtF).join(', ')}</p>` : '<p class="muted" style="margin:14px 0 0">Sin faltas. ¡Bien!</p>'}` : '<span class="muted">Todavía no se tomó lista en tu grupo.</span>'}</div></div>`;
+  h += `<div class="card"><div class="card-h"><h2>Clase por clase</h2><div class="cnt"><span><i class="dot d-P"></i>Presente</span><span><i class="dot d-T"></i>Tarde</span><span><i class="dot d-A"></i>Ausente</span><span><i class="dot d-J"></i>Justificada</span></div></div><div class="card-b">${as.marcas.length ? `<div class="strip">${as.marcas.map(m => `<i class="d-${m.m}" title="${fmtF(m.f)}"></i>`).join('')}</div>${as.faltas.length || as.J ? '' : '<p class="muted" style="margin:14px 0 0">Sin faltas. ¡Bien!</p>'}` : '<span class="muted">Todavía no se tomó lista en tu grupo.</span>'}</div></div>`;
+  if (as.A || as.J) h += cardPerdidas(a, true);
   return h;
 };
 VIEWS['mis-datos'] = () => {
@@ -1832,7 +1854,7 @@ const ACT_TIPOS = { cobros: ['Cobros', ['pagos']], alumnos: ['Alumnos', ['alumno
   grupos: ['Grupos', ['grupos']], inscripciones: ['Links de inscripción', ['links_inscripcion']], oficina: ['Turnos de oficina', ['oficina_turnos', 'oficina_disp', 'oficina_montos']],
   tareas: ['Tareas', ['tareas']], horas: ['Entradas y salidas', ['marcaciones']], caja: ['Caja chica', ['caja_movs']], profes: ['Profes (cambios, disponibilidad, plantel)', ['cambios', 'disponibilidad', 'profesores']], equipo: ['Cuentas y roles', ['perfiles']], ajustes: ['Ajustes', ['config']] };
 const ACT_LBL = { nombre: 'Nombre', apellido: 'Apellido', ci: 'Cédula', fecha_nac: 'Fecha de nacimiento', tel: 'Teléfono', ciudad: 'Ciudad', colegio: 'Colegio', encargado: 'Encargado',
-  encargado_tel: 'Tel. del encargado', programa: 'Curso', ficha: 'Ficha', ficha_completa: 'Ficha completa', grupo_id: 'Grupo', estado: 'Estado', descuento: 'Descuento %',
+  encargado_tel: 'Tel. del encargado', programa: 'Curso', ficha: 'Ficha', ficha_completa: 'Ficha completa', grupo_id: 'Grupo', estado: 'Estado', descuento: 'Descuento %', descuento_monto: 'Descuento por cuota', ajustes: 'Ajuste de cuotas',
   cuota_especial: 'Cuota especial', mat_exonerada: 'Matrícula exonerada', obs: 'Observaciones', email: 'Correo', user_id: 'Persona', link_id: 'Link de inscripción', alumno_id: 'Alumno',
   item: 'Ítem', concepto: 'Concepto', monto: 'Monto', fecha: 'Fecha', metodo: 'Forma de pago', horario: 'Horario', inicio: 'Inicio', fin: 'Fin', activo: 'Activo', plan: 'Plan de pagos',
   dias: 'Días', prioridad: 'Prioridad', orden: 'Orden', descripcion: 'Descripción', materia: 'Materia', maximo: 'Puntaje máximo', codigo: 'Código', titulo: 'Título', turno: 'Turno',
@@ -1841,11 +1863,13 @@ const ACT_LBL = { nombre: 'Nombre', apellido: 'Apellido', ci: 'Cédula', fecha_n
   entrada: 'Entrada', salida: 'Salida', tipo: 'Movimiento', alumnos: 'Alumnos', por_alumno: 'Por alumno', contado: 'Contado', saldo_antes: 'Según la app' };
 const actRango = () => { const u = S.ui, d = u.actDia || hoy(); if (u.actRango === '7d') return [addDays(d, -6), d]; if (u.actRango === 'mes') { const m0 = d.slice(0, 7) + '-01'; return [m0, addDays(addMonths(m0, 1), -1)]; } return [d, d]; };
 const actClave = () => [S.ui.actDia || hoy(), S.ui.actRango || 'dia', S.ui.actQuien || ''].join('|');
-const actCampo = k => { const [a, b] = String(k).split('.'); if (b === undefined) return ACT_LBL[a] || a; if (a === 'valor') return 'Ajustes · ' + b; return (ACT_LBL[a] || a) + ' · ' + b; };
+const actCampo = k => { const [a, b] = String(k).split('.'); if (b === undefined) return ACT_LBL[a] || a; if (a === 'valor') return 'Ajustes · ' + b; if (a === 'ajustes') return 'Ajuste de cuotas · ' + gName(b); return (ACT_LBL[a] || a) + ' · ' + b; };
 function actVal(k, v, agrup) {
   if (v === null || v === undefined || v === '') return '<span class="muted">—</span>';
   if (agrup && typeof v === 'string' && /^[PATJ]$/.test(v)) return esc({ P: 'Presente', A: 'Ausente', T: 'Tarde', J: 'Justificada' }[v]);
   if (typeof v === 'boolean') return v ? 'Sí' : 'No';
+  if (/^ajustes\./.test(k) && typeof v === 'object') { const plan = S.grupos[k.split('.')[1]]?.plan || [];
+    return Object.entries(v).map(([iid, x]) => esc((plan.find(p => p.id === iid)?.concepto || iid) + ': ' + [x?.cuota != null ? 'cuota ' + money(x.cuota) : '', x?.desc != null ? 'descuento ' + money(x.desc) : ''].filter(Boolean).join(', ') + (x?.motivo ? ' (' + x.motivo + ')' : ''))).join('<br>') || '<span class="muted">—</span>'; }
   if (typeof v === 'number' && /monto|cuota_especial|contado|saldo_antes|por_alumno/.test(k)) return esc(money(v));
   if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return esc(fmtF(v));
   if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v)) return esc(fechaHora(v));
@@ -1891,6 +1915,23 @@ function openActividad(id) {
   const h1 = a.hasta && horaDe(a.hasta) !== horaDe(a.cuando) ? ' a ' + horaDe(a.hasta) : '';
   openModal('Movimiento', `<p style="margin:0 0 6px"><b>${esc(a.resumen)}</b></p><p class="muted" style="margin:0 0 14px">${esc(a.quien || '—')} · ${esc(ROLE_LBL[a.rol] || a.rol || '')}<br>${esc(fechaLarga(dPY(a.cuando)))} · ${esc(horaDe(a.cuando))}${esc(h1)}</p>
     ${filas ? `<div class="tw"><table><thead><tr><th>${agrup ? 'Alumno' : 'Dato'}</th><th>Antes</th><th>Después</th></tr></thead><tbody>${filas}</tbody></table></div>` : ''}`, `<button class="btn" data-act="close">Cerrar</button>`, 'narrow');
+}
+// Clases que perdió (ausente o justificada) con la materia y el tema del horario de ese día. Se pide a la base
+// (función clases_perdidas) y se vuelve a pedir si cambian sus faltas o pasaron 2 minutos.
+function cardPerdidas(a, yoMismo = false) {
+  const sig = asisAlumno(a).marcas.filter(m => m.m === 'A' || m.m === 'J').map(m => m.f + m.m).join(','); const x = S.perd[a.id];
+  if (!x || (!x.cargando && (x.sig !== sig || Date.now() - x.at > 120000))) {
+    S.perd[a.id] = { ...(x || {}), cargando: true, sig };
+    S.sb.rpc('clases_perdidas', { aid: a.id }).then(({ data, error }) => { S.perd[a.id] = { rows: error ? (x?.rows || []) : (data || []), sig, at: Date.now() }; if (error) toast(errText(error), 'error'); render(); });
+  }
+  const l = S.perd[a.id]?.rows; const tit = yoMismo ? 'Clases que perdiste' : 'Clases que perdió';
+  if (!l) return `<div class="card"><div class="card-h"><h2>${tit}</h2></div><div class="loading">Cargando…</div></div>`;
+  if (!l.length) return '';
+  const porM = {}; l.forEach(r => { const k = r.materia || ''; porM[k] = (porM[k] || 0) + 1; });
+  const resumen = Object.entries(porM).sort((p, q) => q[1] - p[1]).map(([m, n]) => m ? `${mchip(m)}<b class="pd-n">${n}</b>` : `<span class="muted">Sin clase en el horario</span><b class="pd-n">${n}</b>`).join('');
+  return `<div class="card"><div class="card-h"><div><h2>${tit}</h2><small>${yoMismo ? 'Lo que se dio esos días, para que sepas qué te falta recuperar' : 'Lo que se dio cada día que faltó, para saber qué le falta recuperar'}</small></div>${pill(l.length + ' clase' + (l.length === 1 ? '' : 's'), 'bad')}</div>
+    <div class="card-b pd-res">${resumen}</div>
+    <div class="rows">${l.map(r => `<div class="row"><div class="t">${r.materia ? (r.tema ? esc(r.tema) : '<span class="muted">Sin tema cargado</span>') : '<span class="muted">Ese día no había clase en el horario</span>'}<small>${DK_FULL[DK.indexOf(dkDe(r.fecha))]} ${fmtF(r.fecha)} · ${esc(r.turno)}${r.grupo_id !== a.grupoId ? ' · ' + esc(gName(r.grupo_id)) : ''}${r.marca === 'J' ? ' · justificada' : ''}</small></div><div class="r">${mchip(r.materia)}</div></div>`).join('')}</div></div>`;
 }
 function cardMovAlumno(a) {
   const l = S.actAl[a.id];
@@ -2152,13 +2193,14 @@ function vAlumno(a) {
     ${kpi('Exámenes', exs.length ? Math.round(sum(exs.map(e => num(e.notas[a.id]) / num(e.max || 100) * 100)) / exs.length) + '%' : '—', exs.length ? 'promedio de ' + exs.length : 'sin notas')}</div>`;
   h += `<div class="tabsbar" role="group" aria-label="Secciones">${tabs.map(([k, l]) => `<button data-act="altab" data-v="${k}" aria-pressed="${tab === k}">${l}</button>`).join('')}</div>`;
   if (tab === 'cuenta') {
-    h += `<div class="card"><div class="card-h"><h2>Estado de cuenta</h2><small>${esc(gName(a.grupoId))}${a.desc ? ' · ' + num(a.desc) + '% de descuento' : ''}${a.cuotaEsp ? ' · cuota especial ' + money(a.cuotaEsp) : ''}${a.matExon ? ' · matrícula exonerada' : ''}</small></div>
-      ${c.items.length ? `<div class="tw"><table><thead><tr><th>Concepto</th><th>Vence</th><th class="n">Monto</th><th class="n">Pagado</th><th class="n">Saldo</th><th>Estado</th><th></th></tr></thead><tbody>${c.items.map(i => `<tr><td>${esc(i.concepto)}</td><td>${fmtF(i.venc)}</td><td class="n">${money(i.deb)}</td><td class="n">${i.pag ? money(i.pag) : '—'}</td><td class="n num ${i.est === 'vencido' ? 'bad-t' : ''}">${i.saldo ? money(i.saldo) : '—'}</td><td>${estItem(i)}</td><td class="n">${i.saldo && a.estado === 'activo' ? `<button class="btn sm" data-act="pago-nuevo" data-id="${esc(a.id)}" data-item="${esc(i.id)}">Cobrar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty">${a.grupoId ? 'El grupo no tiene plan de pagos cargado.' : 'Todavía no tiene grupo asignado.'}</div>`}</div>`;
+    h += `<div class="card"><div class="card-h"><h2>Estado de cuenta</h2><small>${esc(gName(a.grupoId))}${descTxt(a) ? ' · ' + descTxt(a) : ''}${tieneEsp(a) ? ' · cuota especial ' + money(a.cuotaEsp) : ''}${a.matExon ? ' · matrícula exonerada' : ''}</small></div>
+      ${c.items.length ? `<div class="tw"><table class="cta"><thead><tr><th>Concepto</th><th>Vence</th><th class="n">Monto</th><th class="n">Pagado</th><th class="n">Saldo</th><th>Estado</th><th></th></tr></thead><tbody>${c.items.map(i => `<tr><td>${esc(i.concepto)}</td><td>${fmtF(i.venc)}</td><td class="n">${money(i.deb)}${subMonto(i)}${i.aj ? `<br><span class="aj-tag" title="${esc(i.aj.motivo || 'Ajustado solo este mes')}">${i.aj.motivo ? esc(i.aj.motivo.length > 28 ? i.aj.motivo.slice(0, 28) + '…' : i.aj.motivo) : 'ajustado este mes'}</span>` : ''}</td><td class="n">${i.pag ? money(i.pag) : '—'}</td><td class="n num ${i.est === 'vencido' ? 'bad-t' : ''}">${i.saldo ? money(i.saldo) : '—'}</td><td>${estItem(i)}</td><td class="n"><div class="aj-acc"><button class="btn sm ghost" data-act="aj-abrir" data-id="${esc(a.id)}" data-item="${esc(i.id)}" title="Cambiar la cuota o el descuento solo de este mes" aria-label="Ajustar ${esc(i.concepto)}">${ic('edit')}Ajustar</button>${i.saldo && a.estado === 'activo' ? `<button class="btn sm" data-act="pago-nuevo" data-id="${esc(a.id)}" data-item="${esc(i.id)}">Cobrar</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty">${a.grupoId ? 'El grupo no tiene plan de pagos cargado.' : 'Todavía no tiene grupo asignado.'}</div>`}</div>`;
     h += `<div class="card"><div class="card-h"><h2>Pagos registrados</h2></div><div class="rows">${pagos.length ? pagos.map(p => `<div class="row click" data-act="recibo" data-id="${esc(p.id)}"><div class="t">${esc(p.concepto)}<small>${fmtF(p.fecha)} · ${esc(p.metodo || '')} · Recibo N° ${String(p.nro || '').padStart(5, '0')}${p.grupoId !== a.grupoId ? ' · ' + esc(gName(p.grupoId)) : ''}${p.paraCaja ? ' · ' + money(p.paraCaja) + ' a la caja' : ''}</small></div><div class="r"><span class="num">${money(p.monto)}</span>${ic('receipt')}</div></div>`).join('') : '<div class="empty">Sin pagos todavía.</div>'}</div></div>`;
   } else if (tab === 'asistencia') {
     h += `<div class="card"><div class="card-h"><h2>Asistencia</h2><div class="cnt"><span><i class="dot d-P"></i>${as.P} presente</span><span><i class="dot d-T"></i>${as.T} tarde</span><span><i class="dot d-A"></i>${as.A} ausente</span><span><i class="dot d-J"></i>${as.J} justificada</span></div></div>
       <div class="card-b">${as.marcas.length ? `<div class="strip" aria-label="Últimas clases">${as.marcas.slice(-60).map(m => `<i class="d-${m.m}" title="${fmtF(m.f)}: ${{ P: 'Presente', A: 'Ausente', T: 'Tarde', J: 'Justificada' }[m.m]}"></i>`).join('')}</div>
-      ${as.faltas.length ? `<p style="margin:14px 0 0"><b>Faltas:</b> ${as.faltas.slice().reverse().map(fmtF).join(', ')}</p>` : '<p class="muted" style="margin:14px 0 0">Sin faltas.</p>'}` : '<span class="muted">Todavía no hay listas tomadas para este alumno.</span>'}</div></div>`;
+      ${as.faltas.length || as.J ? '' : '<p class="muted" style="margin:14px 0 0">Sin faltas.</p>'}` : '<span class="muted">Todavía no hay listas tomadas para este alumno.</span>'}</div></div>`;
+    if (as.A || as.J) h += cardPerdidas(a);
     const na = isAlumno() ? [] : Object.values(S.clases).filter(c => c.notas_alumnos && c.notas_alumnos[a.id]).sort((x, y) => y.fecha.localeCompare(x.fecha) || y.turno.localeCompare(x.turno));
     if (na.length) h += `<div class="card"><div class="card-h"><h2>Notas de los profes</h2><small>No las ve el alumno</small></div><div class="rows">${na.map(c => `<div class="row"><div class="t">${fmtF(c.fecha)} · ${esc(c.turno)}${c.grupo_id !== a.grupoId ? ' · ' + esc(gName(c.grupo_id)) : ''}<small class="na">${esc(c.notas_alumnos[a.id])}</small></div><div class="r">${mchip(c.materia)}</div></div>`).join('')}</div></div>`;
   } else if (tab === 'examenes') {
@@ -3923,6 +3965,55 @@ function planTbl() {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:4px"><button class="btn sm" data-act="pf-add">${ic('plus')}Agregar línea</button><span class="num" id="pf-total">Total ${money(sum(PF.items.map(i => i.monto)))}</span></div></div>`;
 }
 
+/* ---------- ajuste de una cuota puntual (oficina) ---------- */
+// cambia la cuota y/o el descuento solo de ese ítem del plan; lo que se deja igual a lo normal no se guarda y sigue a la ficha
+let AJ = null;
+function ajItem() { const a = S.alumnos[AJ?.aid]; const it = (S.grupos[AJ?.gid]?.plan || []).find(x => x.id === AJ?.iid); return a && it && a.grupoId === AJ.gid ? { a, it } : null; }
+function openAjusteCuota(aid, iid) {
+  const a = S.alumnos[aid]; const g = S.grupos[a?.grupoId]; const it = (g?.plan || []).find(x => x.id === iid); if (!it) return;
+  AJ = { aid, iid, gid: a.grupoId, descTocado: false };
+  const nb = cuotaNormal(a, it), nd = descNormal(a, it, nb), dc = detalleCuota(a, it), aj = dc.aj || {};
+  const pag = cuenta(a).items.find(x => x.id === iid)?.pag || 0; const esMat = it.id === 'mat';
+  const normal = esMat && a.matExon ? 'matrícula exonerada' : nd ? `${money(nb)} − ${money(nd)} de descuento = <b>${money(nb - nd)}</b>` : `<b>${money(nb)}</b>`;
+  openModal('Ajustar ' + it.concepto, `<p class="muted" style="margin:0 0 12px">${esc(nombreA(a))} · ${esc(g.nombre)}${it.venc ? ' · vence el ' + fmtF(vencDe(a, it)) : ''}<br>Lo normal: ${normal}${pag ? ' · ya pagó ' + money(pag) : ''}</p>
+    <div class="form">
+      <div class="fld"><label for="aj-cuota">${esMat ? 'Matrícula' : 'Cuota'} de este mes (Gs.)</label><input class="inp money" id="aj-cuota" inputmode="numeric" value="${fmtN(dc.base)}" data-in="aj-calc"></div>
+      <div class="fld"><label for="aj-desc">Descuento de este mes (Gs.)</label><input class="inp money" id="aj-desc" inputmode="numeric" value="${dc.desc ? fmtN(dc.desc) : ''}" placeholder="0" data-in="aj-calc"></div>
+      <div class="fld full"><label for="aj-mot">Motivo (opcional; el alumno no lo ve)</label><input class="inp" id="aj-mot" maxlength="200" value="${esc(aj.motivo || '')}" placeholder="Ej: entró a mitad de mes, promo de diciembre"></div>
+      <div class="full aj-res" id="aj-res"></div>
+      <div class="full err" id="aj-err"></div></div>`,
+    `${dc.aj ? `<button class="btn ghost" data-act="aj-normal" style="margin-right:auto">Volver a lo normal</button>` : '<span style="margin-right:auto"></span>'}<button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="aj-guardar">Guardar</button>`, 'narrow');
+  ajCalc();
+}
+function ajLeer() { const x = ajItem(); if (!x) return null; const cuota = parseMoney($('#aj-cuota')?.value); const d = $('#aj-desc')?.value || ''; return { ...x, cuota, desc: /\d/.test(d) ? parseMoney(d) : 0 }; }
+function ajCalc(el) {
+  const v = ajLeer(); if (!v) return; const e = $('#aj-err'); if (e) e.textContent = '';
+  if (el?.id === 'aj-desc') AJ.descTocado = true;
+  if (el?.id === 'aj-cuota' && !AJ.descTocado) { const d = descNormal(v.a, v.it, v.cuota); $('#aj-desc').value = d ? fmtN(d) : ''; v.desc = d; }   // el descuento normal acompaña a la cuota hasta que lo cambies
+  const pag = cuenta(v.a).items.find(x => x.id === v.it.id)?.pag || 0; const paga = Math.max(0, v.cuota - v.desc);
+  const r = $('#aj-res'); if (!r) return;
+  r.innerHTML = v.desc > v.cuota ? '<span class="bad-t">El descuento es mayor que la cuota.</span>'
+    : `A pagar este mes: <b>${money(paga)}</b>${pag ? `<br><small class="muted">Ya pagó ${money(pag)}${pag >= paga ? (pag > paga ? ' · pagó ' + money(pag - paga) + ' de más' : ' · queda pagado') : ' · le falta ' + money(paga - pag)}</small>` : ''}`;
+}
+async function ajGuardar(normal) {
+  const v = ajLeer(); if (!v) { closeModal(); return; } const err = $('#aj-err');
+  const o = {};
+  if (!normal) {
+    if (v.desc > v.cuota) { err.textContent = 'El descuento no puede ser mayor que la cuota.'; return; }
+    if (v.cuota !== cuotaNormal(v.a, v.it)) o.cuota = v.cuota;
+    if (v.desc !== descNormal(v.a, v.it, v.cuota)) o.desc = v.desc;
+    const mot = ($('#aj-mot')?.value || '').trim().slice(0, 200); if ((o.cuota != null || o.desc != null) && mot) o.motivo = mot;
+  }
+  const todo = JSON.parse(JSON.stringify(v.a.ajustes || {})); const gg = todo[AJ.gid] || {};
+  const habia = !!gg[AJ.iid]; if (o.cuota != null || o.desc != null) gg[AJ.iid] = o; else delete gg[AJ.iid];
+  if (Object.keys(gg).length) todo[AJ.gid] = gg; else delete todo[AJ.gid];
+  if (!habia && !gg[AJ.iid]) { closeModal(); toast('No cambiaste nada: queda lo normal'); return; }
+  const btns = [...document.querySelectorAll('#modal-root .dlg-f .btn')]; btns.forEach(b => b.classList.add('disabled'));
+  const r = await run(S.sb.from('alumnos').update({ ajustes: todo }).eq('id', AJ.aid).select().single(), gg[AJ.iid] ? v.it.concepto + ' ajustada' : v.it.concepto + ' volvió a lo normal');
+  if (!r) { btns.forEach(b => b.classList.remove('disabled')); return; }
+  S.alumnos[r.id] = mapA(r); closeModal(); render();
+}
+
 /* ---------- formularios: alumno (oficina) ---------- */
 function openAlumnoForm(aid, gPreset) {
   const a = aid ? S.alumnos[aid] : { nombre: '', apellido: '', email: '', grupoId: gPreset || S.selGrupo || gruposActivos()[0]?.id || '', estado: 'activo', ficha: {} };
@@ -3933,8 +4024,9 @@ function openAlumnoForm(aid, gPreset) {
     <div class="fsec">Grupo y pagos</div>
     <div class="fld"><label for="a-gru">Grupo</label><select class="inp" id="a-gru"><option value="">Sin grupo</option>${optGrupos(a.grupoId)}</select></div>
     <div class="fld"><label for="a-est">Estado</label><select class="inp" id="a-est">${[['activo', 'Activo'], ['pendiente', 'Ficha lista, sin grupo'], ['invitado', 'Invitado, sin ficha'], ['baja', 'De baja']].map(([v, l]) => `<option value="${v}" ${a.estado === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-    <div class="fld"><label for="a-desc">Descuento en cuotas (%)</label><input class="inp" id="a-desc" type="number" min="0" max="100" value="${a.desc ? esc(a.desc) : ''}" placeholder="0"><span class="hint">Becas, hermanos, pago contado. 100 = beca completa.</span></div>
-    <div class="fld"><label for="a-esp">Cuota especial (Gs.)</label><input class="inp money" id="a-esp" inputmode="numeric" value="${a.cuotaEsp ? fmtN(a.cuotaEsp) : ''}" placeholder="Vacío = la del grupo"><span class="hint">Si se carga, reemplaza el monto de cada cuota.</span></div>
+    <div class="fld"><label for="a-descm">Descuento por cuota (Gs.)</label><input class="inp money" id="a-descm" inputmode="numeric" value="${num(a.descMonto) ? fmtN(a.descMonto) : ''}" placeholder="0"><span class="hint">Se resta de cada cuota mensual, no de la matrícula. Para un mes en particular, usá «Ajustar» en la cuenta del alumno.</span></div>
+    <div class="fld"><label for="a-esp">Cuota especial (Gs.)</label><input class="inp money" id="a-esp" inputmode="numeric" value="${tieneEsp(a) ? fmtN(a.cuotaEsp) : ''}" placeholder="Vacío = la del grupo"><span class="hint">Reemplaza el monto de cada cuota. 0 = beca completa.</span></div>
+    ${num(a.desc) ? `<div class="fld"><label for="a-desc">Descuento anterior (%)</label><input class="inp" id="a-desc" type="number" min="0" max="100" value="${esc(a.desc)}"><span class="hint">Si cargás un descuento en Gs., este % se borra.</span></div>` : ''}
     <label class="chk full"><input type="checkbox" id="a-mexo" ${a.matExon ? 'checked' : ''}>Matrícula exonerada</label>
     <div class="fld full"><label for="a-obs">Observaciones (solo las ve la oficina)</label><textarea class="inp" id="a-obs" style="min-height:70px">${esc(a.obs || '')}</textarea></div>
     <div class="full err" id="a-err"></div></div>`,
@@ -4367,6 +4459,9 @@ const A = {
   },
   'alumno-nuevo': el => openAlumnoForm(null, el.dataset.g),
   'alumno-editar': el => openAlumnoForm(el.dataset.id),
+  'aj-abrir': el => openAjusteCuota(el.dataset.id, el.dataset.item),
+  'aj-guardar': () => ajGuardar(false),
+  'aj-normal': () => ajGuardar(true),
   'alumno-guardar': async el => {
     const aid = el.dataset.id; const { datos, falta } = leerFicha('ae', false);
     if (!datos.nombre) { $('#a-err').textContent = 'El nombre es obligatorio.'; $('#ae-nombre').focus(); return; }
@@ -4374,7 +4469,8 @@ const A = {
     const esp = $('#a-esp').value.trim(); const gid = $('#a-gru').value || null; let estado = $('#a-est').value;
     if (estado === 'activo' && !gid) estado = prev?.fichaCompleta ? 'pendiente' : estado;
     const row = { ...aSnake(datos), programa: $('#a-prog').value || (gid ? S.grupos[gid]?.programa : null) || null, ficha: { ...(prev?.ficha || {}), ...datos.ficha }, grupo_id: gid, estado,
-      descuento: Math.min(100, Math.max(0, num($('#a-desc').value))), cuota_especial: esp ? parseMoney(esp) : null, mat_exonerada: $('#a-mexo').checked, obs: $('#a-obs').value.trim() || null };
+      descuento_monto: parseMoney($('#a-descm').value), cuota_especial: /\d/.test(esp) ? parseMoney(esp) : null, mat_exonerada: $('#a-mexo').checked, obs: $('#a-obs').value.trim() || null };
+    row.descuento = row.descuento_monto > 0 || !$('#a-desc') ? 0 : Math.min(100, Math.max(0, num($('#a-desc').value)));   // el descuento en Gs. reemplaza al % viejo
     if (!prev?.userId) row.email = email || null;
     if (!prev && estado === 'activo') { row.ficha_completa = true; row.ficha_fecha = new Date().toISOString(); }
     el.classList.add('disabled');
@@ -4978,8 +5074,8 @@ const A = {
   'exp-pagos-todos': () => expPagos(Object.values(S.pagos), 'Pagos VIBE ' + hoy()),
   'exp-alumnos': () => {
     const extras = FICHA.filter(f => f.k && !f.col);
-    const rows = [['Curso', 'Nombre', 'Apellido', 'Correo', 'CI', 'Nacimiento', 'Teléfono', 'Colegio', 'Ciudad', 'Encargado', 'Tel. encargado', ...extras.map(f => f.l), 'Grupo', 'Estado', 'Descuento %', 'Cuota especial', 'Vencido', 'Por vencer', 'Pagado', 'Asistencia %', 'Alta', 'Observaciones']];
-    Object.values(S.alumnos).sort((a, b) => gName(a.grupoId).localeCompare(gName(b.grupoId)) || cmpA(a, b)).forEach(a => { const c = cuenta(a); const as = asisAlumno(a); rows.push([progDe(a), a.nombre, a.apellido, a.email, a.ci, fmtF(a.fechaNac), a.tel, a.colegio, a.ciudad, a.encargado, a.encargadoTel, ...extras.map(f => a.ficha?.[f.k] || ''), gName(a.grupoId), a.estado, a.desc || '', a.cuotaEsp || '', c.vencido, c.pendiente, c.pagado, as.pct ?? '', fmtF(a.inscripcion), a.obs]); });
+    const rows = [['Curso', 'Nombre', 'Apellido', 'Correo', 'CI', 'Nacimiento', 'Teléfono', 'Colegio', 'Ciudad', 'Encargado', 'Tel. encargado', ...extras.map(f => f.l), 'Grupo', 'Estado', 'Descuento %', 'Descuento por cuota', 'Cuota especial', 'Vencido', 'Por vencer', 'Pagado', 'Asistencia %', 'Alta', 'Observaciones']];
+    Object.values(S.alumnos).sort((a, b) => gName(a.grupoId).localeCompare(gName(b.grupoId)) || cmpA(a, b)).forEach(a => { const c = cuenta(a); const as = asisAlumno(a); rows.push([progDe(a), a.nombre, a.apellido, a.email, a.ci, fmtF(a.fechaNac), a.tel, a.colegio, a.ciudad, a.encargado, a.encargadoTel, ...extras.map(f => a.ficha?.[f.k] || ''), gName(a.grupoId), a.estado, a.desc || '', a.descMonto || '', tieneEsp(a) ? num(a.cuotaEsp) : '', c.vencido, c.pendiente, c.pagado, as.pct ?? '', fmtF(a.inscripcion), a.obs]); });
     guardarArchivo('Alumnos VIBE ' + hoy() + '.csv', csv(rows));
   },
   'exp-asis': () => {
@@ -5004,6 +5100,7 @@ const A = {
   }
 };
 const IN = {
+  'aj-calc': el => ajCalc(el),
   'mt-prev': () => { matPrevia(); const e = $('#mt-err'); if (e) e.textContent = ''; },
   q: el => { S.ui.q = el.value; sched(); },
   actQ: el => { S.ui.actQ = el.value; sched(); },
@@ -5132,7 +5229,7 @@ document.addEventListener('click', e => {
 document.addEventListener('submit', e => { const f = e.target; const k = f.dataset.form; if (k && FORMS[k]) { e.preventDefault(); FORMS[k](f); } });
 document.addEventListener('input', e => { const k = e.target.dataset && e.target.dataset.in; if (k && IN[k]) IN[k](e.target, e); });
 document.addEventListener('change', e => {
-  const t = e.target; if (t.classList && t.classList.contains('money')) { const v = parseMoney(t.value); t.value = v ? fmtN(v) : ''; }
+  const t = e.target; if (t.classList && t.classList.contains('money')) { t.value = /\d/.test(t.value) ? fmtN(parseMoney(t.value)) : ''; }
   const k = t.dataset && t.dataset.ch; if (k && CH[k]) CH[k](t, e);
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && modalOpen()) closeModal(); });
