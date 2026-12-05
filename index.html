@@ -637,7 +637,7 @@ const S = {
         horTab: 'semana', horLunes: '', armLunes: '', pagoMes: hoy().slice(0, 7), pagoVer: '' },
   draftAsis: null, draftExam: null,
   // horario
-  prof: {}, punt: {}, clases: {}, clRango: null, tareas: {}, act: [], actKey: null, actAl: {}, perd: {}, marcas: {}, mRango: null, caja: {}, miProf: null, sem: null, dispRows: [], pool: {}, borr: null, semProf: null, miDisp: null, miHor: []
+  prof: {}, punt: {}, clases: {}, clRango: null, tareas: {}, act: [], actKey: null, actAl: {}, perd: {}, pila: [], marcas: {}, mRango: null, caja: {}, miProf: null, sem: null, dispRows: [], pool: {}, borr: null, semProf: null, miDisp: null, miHor: []
 };
 const rol = () => S.perfil?.rol || '';
 const isAdmin = () => rol() === 'admin';
@@ -1185,7 +1185,7 @@ async function entrar() {
   } finally { entrando = false; }
 }
 function limpiar() { if (S.rt && S.sb) { try { S.sb.removeChannel(S.rt); } catch (e) { } } S.rt = null; S.push = null; S.pushRes = null; if (S.rtPend) S.rtPend.clear(); Object.assign(S, { session: null, perfil: null, grupos: {}, alumnos: {}, pagos: {}, asis: {}, exams: {}, sims: {}, cfg: {}, perfiles: {}, profeGrupos: [], cambios: {}, oTurnos: {}, oDisp: [], oMontos: {}, oSem: null, oMiDisp: null, oDispDraft: null, oRango: null, resultados: {}, loaded: {}, needPassword: false, draftAsis: null, draftExam: null, selAlumno: null, selGrupo: null,
-  prof: {}, punt: {}, clases: {}, clRango: null, tareas: {}, act: [], actKey: null, actAl: {}, perd: {}, marcas: {}, mRango: null, caja: {}, miProf: null, sem: null, dispRows: [], pool: {}, borr: null, semProf: null, miDisp: null, miHor: [] }); S.ui.armLunes = ''; S.ui.horLunes = ''; }
+  prof: {}, punt: {}, clases: {}, clRango: null, tareas: {}, act: [], actKey: null, actAl: {}, perd: {}, pila: [], marcas: {}, mRango: null, caja: {}, miProf: null, sem: null, dispRows: [], pool: {}, borr: null, semProf: null, miDisp: null, miHor: [] }); S.ui.armLunes = ''; S.ui.horLunes = ''; }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.perfil && Date.now() - S.lastLoad > 60000 && !ocupado()) load(); else if (document.visibilityState === 'visible') aplicarRemoto(); if (document.visibilityState === 'visible' && S.perfil) pushRevisar(); });
 
 /* ---------- UI base ---------- */
@@ -1291,12 +1291,52 @@ async function aplicarRemoto() {
 }
 // respaldo por si se corta la conexión en vivo: cada 2 minutos, si la app está a la vista y nadie está escribiendo
 setInterval(() => { if (S.perfil && S.perfil.activo && document.visibilityState === 'visible' && Date.now() - S.lastLoad > 110000 && !ocupado()) load(); }, 30000);
-function go(v, after) {
-  const doIt = () => { if (!allowed(v)) v = startView(); S.view = v; S.selAlumno = null; S.selGrupo = null; if (after) after(); if (location.hash.slice(1) !== v) location.hash = v; render(); window.scrollTo(0, 0); };
+// go(v, after, desde): con `desde` (la foto de la pantalla de antes) entra a un detalle y recuerda de dónde vino;
+// sin `desde` es navegación normal (menú, etc.) y olvida el camino.
+function go(v, after, desde) {
+  const doIt = () => { if (!allowed(v)) v = startView();
+    if (desde) { S.pila.push(desde); if (S.pila.length > 20) S.pila.shift(); } else S.pila = [];
+    S.view = v; S.selAlumno = null; S.selGrupo = null; if (after) after();
+    if (desde) history.pushState({ vibe: S.pila.length }, '', '#' + v); else if (location.hash.slice(1) !== v) location.hash = v;
+    render(); window.scrollTo(0, 0); };
   if (hasDraft() && v !== S.view) { confirmDlg('Tenés cambios sin guardar (lista o notas). Si salís se pierden.', 'Salir sin guardar', () => { S.draftAsis = null; S.draftExam = null; doIt(); }); return; }
   doIt();
 }
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (S.perfil && v && v !== S.view && NAV.some(n => n.id === v)) go(v); });
+
+/* ---------- volver atrás a donde estaba ----------
+   Al abrir un alumno o un grupo se guarda la pantalla de antes (vista, detalle abierto, pestañas y filtros, scroll)
+   y se suma una entrada al historial: el botón de volver de la app y el "atrás" del celular/navegador vuelven ahí
+   (p. ej. al grupo desde el que se abrió el alumno), no a la lista general. */
+const foto = () => ({ view: S.view, selAlumno: S.selAlumno, selGrupo: S.selGrupo, ui: { ...S.ui }, y: window.scrollY });
+function volverA(f) {
+  S.view = f.view; S.selAlumno = f.selAlumno; S.selGrupo = f.selGrupo; S.ui = f.ui;
+  render(); requestAnimationFrame(() => window.scrollTo(0, f.y));
+}
+window.addEventListener('popstate', () => {
+  if (!S.perfil) return;
+  // con una ventana abierta, "atrás" solo la cierra y deja la pantalla como estaba
+  if (modalOpen()) { closeModal(); CONFIRM = null; history.pushState(S.pila.length ? { vibe: S.pila.length } : null, '', '#' + S.view); return; }
+  if (!S.pila.length) return;   // sin camino guardado: lo resuelve el hashchange (vuelve a la lista de esa sección)
+  const f = S.pila[S.pila.length - 1];
+  if (hasDraft()) {
+    history.pushState({ vibe: S.pila.length }, '', '#' + S.view);
+    confirmDlg('Tenés cambios sin guardar (lista o notas). Si salís se pierden.', 'Salir sin guardar', () => { S.draftAsis = null; S.draftExam = null; closeModal(); history.back(); });
+    return;
+  }
+  S.pila.pop(); volverA(f);
+});
+// botón de volver de la app: si hay camino guardado vuelve por el historial (así el "atrás" del celular sigue igual)
+const atras = porDefecto => { if (S.pila.length && history.state?.vibe === S.pila.length) history.back(); else { S.pila = []; porDefecto(); } };
+// a dónde lleva el botón de volver
+function destinoAtras(def) {
+  const f = S.pila[S.pila.length - 1]; if (!f || history.state?.vibe !== S.pila.length) return def;
+  if (f.view === 'grupos' && f.selGrupo && S.grupos[f.selGrupo]) return S.grupos[f.selGrupo].nombre;
+  if (f.view === 'alumnos' && f.selAlumno && S.alumnos[f.selAlumno]) return nombreA(S.alumnos[f.selAlumno]);
+  if (f.view === 'examenes' && f.ui.exLista && S.exams[f.ui.exLista]) return S.exams[f.ui.exLista].nombre;
+  if (f.view === 'examenes' && f.ui.exSel && S.exams[f.ui.exSel]) return S.exams[f.ui.exSel].nombre;
+  return NAV.find(n => n.id === f.view)?.l || def;
+}
 const badgeN = id => id === 'inscripciones' ? pendientes().length + coincidencias().length + pedidosAcceso().length : id === 'tareas' ? (S.loaded.tareas ? misTareas().length : 0) : 0;
 
 function renderShell() {
@@ -2137,7 +2177,7 @@ VIEWS.grupos = () => {
 };
 function vGrupo(g) {
   const al = alumnosDe(g.id); const bajas = alumnosDe(g.id, true).filter(a => a.estado === 'baja'); const s = statsGrupo(g);
-  let h = `<div><button class="back" data-act="back-grupos">${ic('back')}Grupos</button></div>`;
+  let h = `<div><button class="back" data-act="back-grupos">${ic('back')}${esc(destinoAtras('Grupos'))}</button></div>`;
   h += ph(g.nombre, esc([g.programa, g.horario, g.inicio ? 'desde ' + fmtF(g.inicio) : '', g.fin ? 'hasta ' + fmtF(g.fin) : ''].filter(Boolean).join(' · ')),
     `<button class="btn" data-act="tomar" data-g="${esc(g.id)}">${ic('check')}Tomar lista</button><button class="btn" data-act="importar" data-g="${esc(g.id)}">${ic('upload')}Importar</button><button class="btn" data-act="grupo-editar" data-id="${esc(g.id)}">${ic('edit')}Editar</button><button class="btn primary" data-act="invitar-alumno" data-g="${esc(g.id)}">${ic('mail')}Invitar alumno</button>`);
   h += `<div class="kpis">${kpi('Alumnos', s.n, bajas.length ? bajas.length + ' de baja' : 'activos')}${kpi('Cobranza a la fecha', s.cob == null ? '—' : s.cob + '%', 'de lo que ya venció')}${kpi('Vencido sin cobrar', money(s.venc), s.deud + ' alumno(s)', s.venc ? 'bad' : '')}${kpi('Asistencia', s.asis == null ? '—' : s.asis + '%', (S.idx.asisByGrupo[g.id] || []).length + ' clases registradas')}</div>`;
@@ -2183,7 +2223,7 @@ function vAlumno(a) {
   const exs = Object.values(S.exams).filter(e => e.notas && e.notas[a.id] !== undefined).sort((x, y) => (x.fecha || '').localeCompare(y.fecha || ''));
   const tabs = isStaff() ? [['cuenta', 'Cuenta'], ['asistencia', 'Asistencia'], ['examenes', 'Exámenes'], ['datos', 'Ficha'], ...(isAdmin() ? [['mov', 'Movimientos']] : [])] : [['asistencia', 'Asistencia'], ['examenes', 'Exámenes'], ['datos', 'Contacto']];
   const tab = tabs.some(t => t[0] === S.ui.alTab) ? S.ui.alTab : tabs[0][0];
-  let h = `<div><button class="back" data-act="back-alumnos">${ic('back')}Alumnos</button></div>`;
+  let h = `<div><button class="back" data-act="back-alumnos">${ic('back')}${esc(destinoAtras('Alumnos'))}</button></div>`;
   h += ph(nombreA(a), `${esc(gName(a.grupoId))} ${pillEstado(a)}${a.ci ? ' · CI ' + esc(a.ci) : ''}`,
     isStaff() ? `${c.vencido || c.proximo ? `<button class="btn wa" data-act="wa" data-id="${esc(a.id)}">${ic('wa')}Recordatorio</button>` : ''}<button class="btn" data-act="alumno-editar" data-id="${esc(a.id)}">${ic('edit')}Editar</button>${a.estado === 'activo' ? `<button class="btn primary" data-act="pago-nuevo" data-id="${esc(a.id)}">${ic('plus')}Registrar pago</button>` : ''}` :
     (a.tel ? `<a class="btn wa" href="https://wa.me/${waNum(a.tel)}" target="_blank" rel="noopener">${ic('wa')}Alumno</a>` : '') + (a.encargadoTel ? `<a class="btn wa" href="https://wa.me/${waNum(a.encargadoTel)}" target="_blank" rel="noopener">${ic('wa')}Encargado</a>` : ''));
@@ -4367,10 +4407,10 @@ const A = {
   'recargar-datos': () => load(),
   'auth-view': el => { S.authView = el.dataset.v; S.authMsg = ''; render(); },
   salir: async () => { const f = async () => { await pushQuitar(); lsSet('vibe-push', null); await S.sb.auth.signOut(); limpiar(); S.authMsg = ''; history.replaceState(null, '', location.pathname); render(); }; if (hasDraft()) confirmDlg('Tenés cambios sin guardar. ¿Salir igual?', 'Salir', f); else f(); },
-  'ver-grupo': el => go('grupos', () => { S.selGrupo = el.dataset.id; }),
-  'back-grupos': () => { S.selGrupo = null; render(); },
-  'ver-alumno': el => { closeModal(); go('alumnos', () => { S.selAlumno = el.dataset.id; S.ui.alTab = isStaff() ? 'cuenta' : 'asistencia'; }); },
-  'back-alumnos': () => { S.selAlumno = null; render(); },
+  'ver-grupo': el => { closeModal(); const f = foto(); go('grupos', () => { S.selGrupo = el.dataset.id; }, f); },
+  'back-grupos': () => atras(() => { S.selGrupo = null; render(); }),
+  'ver-alumno': el => { closeModal(); const f = foto(); go('alumnos', () => { S.selAlumno = el.dataset.id; S.ui.alTab = isStaff() ? 'cuenta' : 'asistencia'; }, f); },
+  'back-alumnos': () => atras(() => { S.selAlumno = null; render(); }),
   altab: el => { S.ui.alTab = el.dataset.v; render(); },
   'grupo-nuevo': () => openGrupoForm(),
   'grupo-editar': el => openGrupoForm(el.dataset.id),
