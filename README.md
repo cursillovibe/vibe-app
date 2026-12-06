@@ -109,6 +109,13 @@ En **Caja chica** (dirección y oficina; resumen en el Inicio de las dos): la pl
 - **Orden de los grupos**: la dirección mueve cada grupo con las flechas **▲▼** de su bloque, en el borrador (Armar horario) y en la Semana publicada. Sube o baja entre los grupos que se ven en esa pantalla; el orden se guarda para todos (`grupos.orden`, con `ordenar_grupos()`), y lo siguen la imagen para el grupo, los mensajes y las listas. No cambia quién recibe los mejores profes (eso es "prioridad"). Reordenar no se anota en la Actividad. Archivo `supabase/orden-grupos.sql`.
 - **Horas de clase de cada grupo**: en **Editar grupo → Horas de clase** se pone a qué hora empieza y termina la mañana y la tarde de ese grupo (sin cargar: 8:00 a 12:00 y 13:30 a 17:30). Se guardan en `grupos.horas` (`{"Mañana":{"ini":"08:00","fin":"12:00"},"Tarde":{"ini":"14:00","fin":"18:00"}}`; la base no acepta un fin antes del inicio). Salen en el título de cada grupo en el horario, en la imagen para alumnos y para profes, en el mensaje a cada profe, en Mi horario (alumno) y en las clases del profe; los avisos al celular de la noche y la mañana dicen esa hora, los de marcar entrada y salida llegan a esa hora, y la evaluación de la clase abre a esa hora. Archivo `supabase/horas-grupo.sql`.
 
+## Feriado de un solo grupo
+
+- En **Horario → Armar horario**, en cada grupo, **Días de clase esta semana**: tocar un día en que el grupo tiene clase lo marca **feriado solo para ese grupo y esa semana** (chip rojo "Mar feriado"; el resumen dice "sin clase el martes"). Al seguir tocando: suma el otro turno como clase extra y después vuelve a lo normal. En un día sin clase, tocar suma clases extra como antes. **Días sin clases (feriados)** de arriba sigue siendo el feriado de la semana para todos los grupos.
+- El armado no pone clases ese día en ese grupo; en el borrador, la imagen para profes y la imagen para alumnos sale **FERIADO** en ese grupo; publicar (completo o solo alumnos) no crea esa clase, y si ya estaba publicada, al volver a publicar se saca (si no tiene lista). Si se marca después de armar, avisa que hay que volver a armar para reubicar la materia de ese día.
+- **Listas de hoy** (oficina y dirección): si el horario de esa semana del grupo ya está publicado, se piden las listas de las clases publicadas de hoy (un feriado, del grupo o de la semana, no pide lista). Sin horario publicado esa semana, como siempre según los días del grupo.
+- Base: `materias_semana.feriados` (días, check) y `publicar_semana` saltea esos días. Archivo `supabase/feriados-grupo.sql`.
+
 ## Clases que perdió cada alumno
 
 - Cuando a un alumno le ponen **ausente** (o **justificada**) en una lista, en su ficha → pestaña **Asistencia** aparece **Clases que perdió**: día, turno y la **materia y el tema** que tenía su grupo ese día en el horario, con un resumen por materia. Sirve para saber qué le falta recuperar.
@@ -178,6 +185,7 @@ supabase/materias.sql  materias de todos los cursos (también está en schema.sq
 supabase/publicar-alumnos.sql  publicar el horario solo para alumnos (también está en schema.sql)
 supabase/descuentos-mes.sql  descuento por cuota en Gs. y ajustes de cuotas por mes (también está en schema.sql)
 supabase/clases-perdidas.sql  clases que perdió cada alumno (también está en schema.sql)
+supabase/feriados-grupo.sql  feriado de un solo grupo en una semana (también está en schema.sql)
 omr.js                  hoja de respuestas VIBE: el PDF para imprimir y el lector de la cámara
 supabase/importar-horarios.sql  trae los datos de la app vibe-horarios
 supabase/functions/     invitar (manda invitaciones), notificar (avisa fichas nuevas) y push (avisos al celular)
