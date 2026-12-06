@@ -481,6 +481,7 @@ body.omr-on{overflow:hidden}
 .chip.dia-ex{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
 .chip.dia-no{color:var(--muted);border-style:dashed}
 .chip.dia-fer{opacity:.55}
+.chip.dia-fg{background:#fef2f2;border-color:#e8a59f;color:#BF3328;font-weight:700}
 
 .g-ord{margin-left:auto;display:inline-flex;gap:4px}
 .g-ord .btn{min-width:34px;padding:4px 8px;font-size:12px;line-height:1}
@@ -839,7 +840,10 @@ const turnosClases = (g, f) => g ? [...new Set(Object.values(S.clases || {}).fil
 // días del grupo en la semana que se arma: los de siempre + los extra de esa semana (materias_semana.extra)
 const codigoT = L => L.includes('Mañana') && L.includes('Tarde') ? 'MT' : L.includes('Mañana') ? 'M' : L.includes('Tarde') ? 'T' : '-';
 const unirT = (a, b) => codigoT([...turnosDe(a || '-'), ...turnosDe(b || '-')]);
-const diasSem = g => { const x = S.poolExtra?.[g.id] || {}, d = {}; DK.forEach(k => { d[k] = unirT(g.dias?.[k], x[k]); }); return d; };
+const diasSemTodos = g => { const x = S.poolExtra?.[g.id] || {}, d = {}; DK.forEach(k => { d[k] = unirT(g.dias?.[k], x[k]); }); return d; };
+// feriado (sin clase) solo para ese grupo esa semana (materias_semana.feriados); los de la semana valen para todos (semanas.feriados)
+const ferGrupo = g => S.poolFer?.[g.id] || [];
+const diasSem = g => { const d = diasSemTodos(g); ferGrupo(g).forEach(k => { d[k] = '-'; }); return d; };
 // un grupo entra en el horario de la semana si tiene materias cargadas (o bloques ya armados)
 const enSemana = g => (S.pool?.[g.id] || []).length > 0 || (S.borr?.data?.[g.id] || []).some(x => x && x.materia);
 const turnosProg = (g, f) => { const t = turnosDe(g?.dias?.[dkDe(f)] || '-'); turnosClases(g, f).forEach(x => { if (!t.includes(x)) t.push(x); }); return TURNOS.filter(x => t.includes(x)); };
@@ -1100,7 +1104,7 @@ const LOADERS = {
         S.sb.from('materias_semana').select('*').eq('semana_id', w.id),
         S.sb.from('horarios').select('*').eq('semana_id', w.id).order('generado', { ascending: false }).limit(1)]);
       for (const r of [dr, pr, hr]) if (r.error) throw r.error;
-      S.dispRows = dr.data || []; S.pool = Object.fromEntries((pr.data || []).map(r => [r.grupo_id, Array.isArray(r.items) ? r.items : []])); S.poolExtra = Object.fromEntries((pr.data || []).map(r => [r.grupo_id, r.extra && typeof r.extra === 'object' ? r.extra : {}]));
+      S.dispRows = dr.data || []; S.pool = Object.fromEntries((pr.data || []).map(r => [r.grupo_id, Array.isArray(r.items) ? r.items : []])); S.poolExtra = Object.fromEntries((pr.data || []).map(r => [r.grupo_id, r.extra && typeof r.extra === 'object' ? r.extra : {}])); S.poolFer = Object.fromEntries((pr.data || []).map(r => [r.grupo_id, Array.isArray(r.feriados) ? r.feriados : []]));
       S.borr = hr.data && hr.data[0] ? { data: hr.data[0].data || {}, generado: hr.data[0].generado, origen: hr.data[0].origen || null } : null;
       if (S.ui.armLunes === lunesSig()) { S.semProf = w; S.miDisp = S.miProf ? (S.dispRows.find(r => r.profesor_id === S.miProf.id) || null) : null; }
       else if (S.miProf) { const { data: w2 } = await S.sb.rpc('abrir_semana', { l: lunesSig() }); S.semProf = w2; const { data: md } = await S.sb.from('disponibilidad').select('*').eq('semana_id', w2.id).eq('profesor_id', S.miProf.id).maybeSingle(); S.miDisp = md || null; }
@@ -2111,7 +2115,8 @@ function listasHoy() {
     Object.values(S.cambios || {}).filter(x => x.fecha === t && x.profesor_id === S.miProf.id && x.estado !== 'rechazado' && S.grupos[x.grupo_id]).forEach(x => { if (!ya(x.grupo_id, x.turno)) out.push({ g: S.grupos[x.grupo_id], t: x.turno }); });
   }
   const base = isProfe() ? [] : gruposActivos();
-  base.forEach(g => { const tp = turnosProg(g, t); const lista = tp.length ? tp : (Object.values(g.dias || {}).some(c => c && c !== '-') ? [] : ['Mañana']); lista.forEach(tt => { if (!ya(g.id, tt)) out.push({ g, t: tt }); }); });
+  const lu = lunesDe(t), du = addDays(lu, 6), pub = new Set(Object.values(S.clases || {}).filter(c => c.fecha >= lu && c.fecha <= du && c.materia).map(c => c.grupo_id));
+  base.forEach(g => { const tp = pub.has(g.id) ? turnosClases(g, t) : turnosProg(g, t);   /* con horario publicado: feriados y días sin clase no piden lista */ const lista = tp.length ? tp : (Object.values(g.dias || {}).some(c => c && c !== '-') ? [] : ['Mañana']); lista.forEach(tt => { if (!ya(g.id, tt)) out.push({ g, t: tt }); }); });
   return out.sort((a, b) => a.t.localeCompare(b.t) || num(a.g.orden) - num(b.g.orden) || a.g.nombre.localeCompare(b.g.nombre, 'es'));
 }
 function cardListasHoy() {
@@ -3134,14 +3139,15 @@ function vHorArmar() {
   const abiertos = S.ui.poolAbiertos || (S.ui.poolAbiertos = new Set());
   const conClases = gs.filter(g => enSemana(g) || abiertos.has(g.id)), sinClases = gs.filter(g => !conClases.includes(g));
   conClases.forEach(g => {
-    const lista = S.pool[g.id] || [], ds = diasSem(g), ex = S.poolExtra?.[g.id] || {};
+    const lista = S.pool[g.id] || [], ds = diasSem(g), dsT = diasSemTodos(g), gf = ferGrupo(g);
     const nb = DK.filter(d => !fer.includes(d)).reduce((a, d) => a + turnosDe(ds[d]).length, 0);
-    const nEx = DK.filter(d => !fer.includes(d)).reduce((a, d) => a + turnosDe(ds[d]).length - turnosDe(g.dias?.[d] || '-').length, 0);
-    const chipDia = d => { const base = g.dias?.[d] || '-', ef = ds[d], extra = ef !== base, lbl = ef === '-' ? '' : ef === 'MT' ? ' M y T' : ' ' + ef;
-      if (fer.includes(d)) return `<button class="chip dia-fer" disabled title="Feriado">${d} feriado</button>`;
-      return `<button class="chip ${extra ? 'dia-ex' : ef === '-' ? 'dia-no' : ''}" data-act="pool-extra" data-g="${esc(g.id)}" data-v="${d}" ${base === 'MT' ? 'disabled' : ''} title="${extra ? 'Clase extra solo esta semana: tocá para cambiar o quitar' : base === '-' ? 'Tocá para sumar clases extra este día, solo esta semana' : base === 'MT' ? 'El grupo ya viene mañana y tarde' : 'Tocá para sumar el otro turno solo esta semana'}">${d}${lbl}${extra ? ' · extra' : ''}</button>`; };
-    h += `<div class="card"><div class="card-h"><h2>${esc(g.nombre)} ${g.prioridad ? pill('mejores profes', 'acc') : ''}</h2><small class="${lista.length > nb ? 'bad-t' : ''}">${lista.length} materia${lista.length === 1 ? '' : 's'} · ${nb} bloque${nb === 1 ? '' : 's'}${nEx ? ` (${nEx} extra)` : ''}${lista.length > nb ? ' — sobran materias: sumá días extra o quitá materias' : ''}${!nb ? ' — cargá los turnos del grupo o sumá días extra' : ''}</small></div><div class="card-b pool">
-      <div class="dias-sem"><small class="muted">Días de clase esta semana (tocá un día para sumar clases extra solo esta semana):</small><div class="chips">${DK.map(chipDia).join('')}</div></div>
+    const nEx = DK.filter(d => !fer.includes(d) && !gf.includes(d)).reduce((a, d) => a + turnosDe(dsT[d]).length - turnosDe(g.dias?.[d] || '-').length, 0);
+    const chipDia = d => { const base = g.dias?.[d] || '-', ef = dsT[d], extra = ef !== base, lbl = ef === '-' ? '' : ef === 'MT' ? ' M y T' : ' ' + ef;
+      if (fer.includes(d)) return `<button class="chip dia-fer" disabled title="Feriado de la semana: no hay clases para ningún grupo">${d} feriado</button>`;
+      if (gf.includes(d)) return `<button class="chip dia-fg" data-act="pool-extra" data-g="${esc(g.id)}" data-v="${d}" title="Feriado solo para este grupo esta semana: ese día no tiene clase. Tocá para cambiar.">${d} feriado</button>`;
+      return `<button class="chip ${extra ? 'dia-ex' : ef === '-' ? 'dia-no' : ''}" data-act="pool-extra" data-g="${esc(g.id)}" data-v="${d}" title="${extra ? 'Clase extra solo esta semana: tocá para cambiar o quitar' : base === '-' ? 'Tocá para sumar clases extra este día, solo esta semana' : 'Tocá para marcarlo feriado (sin clase) o sumar el otro turno, solo esta semana'}">${d}${lbl}${extra ? ' · extra' : ''}</button>`; };
+    h += `<div class="card"><div class="card-h"><h2>${esc(g.nombre)} ${g.prioridad ? pill('mejores profes', 'acc') : ''}</h2><small class="${lista.length > nb ? 'bad-t' : ''}">${lista.length} materia${lista.length === 1 ? '' : 's'} · ${nb} bloque${nb === 1 ? '' : 's'}${nEx ? ` (${nEx} extra)` : ''}${gf.length ? ` · sin clase el ${gf.map(d => DK_FULL[DK.indexOf(d)].toLowerCase()).join(' y el ')}` : ''}${lista.length > nb ? ' — sobran materias: sumá días extra o quitá materias' : ''}${!nb ? ' — cargá los turnos del grupo o sumá días extra' : ''}</small></div><div class="card-b pool">
+      <div class="dias-sem"><small class="muted">Días de clase esta semana (tocá un día para marcarlo feriado o sumar clases extra, solo para este grupo y esta semana):</small><div class="chips">${DK.map(chipDia).join('')}</div></div>
       ${lista.map((it, i) => `<div class="it">${i > 0 ? `<button class="tg" data-act="pool-seg" data-g="${esc(g.id)}" data-i="${i}" aria-pressed="${!!it.seguida}" title="Va el día siguiente a la de arriba">⛓</button>` : ''}${mchip(it.mat)}<input class="inp" id="pt-${esc(g.id)}-${i}" data-ch="pool-tema" data-g="${esc(g.id)}" data-i="${i}" value="${esc(it.tema || '')}" placeholder="tema (opcional)" aria-label="Tema"><select class="inp" data-ch="pool-dia" data-g="${esc(g.id)}" data-i="${i}" aria-label="Fijar día"><option value="">Día: libre</option>${DK.map(k => `<option ${it.dia === k ? 'selected' : ''}>${k}</option>`).join('')}</select>${it.mat !== 'examen' ? `<select class="inp" data-ch="pool-nivel" data-g="${esc(g.id)}" data-i="${i}" aria-label="Nivel mínimo del profe"><option value="">Nivel: libre</option><option value="medio" ${it.nivel === 'medio' ? 'selected' : ''}>Medio (≥6)</option><option value="alto" ${it.nivel === 'alto' ? 'selected' : ''}>Alto (≥8)</option></select>` : ''}<button class="x" data-act="pool-del" data-g="${esc(g.id)}" data-i="${i}" aria-label="Quitar">${ic('trash')}</button></div>`).join('') || '<span class="muted">Sin materias cargadas: este grupo no entra en el horario de la semana.</span>'}
       ${(() => { const mias = matsDe(g), otras = MAT_KEYS.filter(k => !mias.includes(k)), ver = !!S.ui.poolMas?.[g.id]; const b = k => `<button class="tg" data-act="pool-add" data-g="${esc(g.id)}" data-v="${k}">+ ${esc(matL(k))}</button>`;
         return `<div class="chips" style="margin-top:4px">${[...mias, 'examen'].map(b).join('')}${otras.length ? `<button class="lnk" data-act="pool-mas" data-g="${esc(g.id)}" style="margin-left:6px">${ver ? 'Ocultar otras materias' : `Otras materias (${otras.length})`}</button>` : ''}${isAdmin() ? `<button class="lnk" data-act="mat-nueva" style="margin-left:10px">${ic('plus')}Agregar materia</button>` : ''}</div>${ver && otras.length ? `<div class="chips" style="margin-top:4px;opacity:.8">${otras.map(b).join('')}</div>` : ''}`; })()}</div></div>`;
@@ -3153,9 +3159,9 @@ function vHorArmar() {
   return h;
 }
 function celdasBorr(g) {
-  const fer = S.sem.feriados || [], res = S.borr?.data?.[g.id] || [], cells = [];
-  const ds = diasSem(g);
-  DK.forEach(day => { const code = ds[day]; if (code === '-') return; if (fer.includes(day)) { cells.push({ day, feriado: true }); return; }
+  const fer = S.sem.feriados || [], gf = ferGrupo(g), res = S.borr?.data?.[g.id] || [], cells = [];
+  const ds = diasSemTodos(g);
+  DK.forEach(day => { const code = ds[day]; if (code === '-') return; if (fer.includes(day) || gf.includes(day)) { cells.push({ day, feriado: true }); return; }
     turnosDe(code).forEach(turno => { const s = res.find(r => r.day === day && r.turno === turno) || {}; cells.push({ day, turno, materia: s.materia || null, tema: s.tema || '', profe: s.profe || null, fm: !!s.fm, fp: !!s.fp }); }); });
   return cells;
 }
@@ -3294,7 +3300,7 @@ async function armarYa(fijos, despub) {
   const n = tal.length + elegir.length;
   await guardarBorr(out, n ? `Horario armado respetando ${n} bloque${n === 1 ? '' : 's'} fijado${n === 1 ? '' : 's'}. Revisalo y publicalo.` : 'Horario armado. Revisalo y publicalo.', 'motor');
 }
-async function guardarPool(gid) { await run(S.sb.from('materias_semana').upsert({ semana_id: S.sem.id, grupo_id: gid, items: S.pool[gid] || [], extra: (S.poolExtra || {})[gid] || {} }, { onConflict: 'semana_id,grupo_id' })); }
+async function guardarPool(gid) { await run(S.sb.from('materias_semana').upsert({ semana_id: S.sem.id, grupo_id: gid, items: S.pool[gid] || [], extra: (S.poolExtra || {})[gid] || {}, feriados: (S.poolFer || {})[gid] || [] }, { onConflict: 'semana_id,grupo_id' })); }
 
 /* imagen del horario para el grupo de profes */
 async function horarioPNG() {
@@ -3348,12 +3354,12 @@ const turnoImg = (g, t) => { const [a, b] = horasT(g, t).map(hTxt), ent = v => v
 function datosImgAlumnos(fuente, l) {
   if (fuente === 'borr') {
     const cols = gruposActivos().filter(enSemana).map(g => { const cells = celdasBorr(g), turnos = TURNOS.filter(t => cells.some(x => x.turno === t));
-      return { g, turnos, celda: (d, t) => cells.find(x => x.day === d && x.turno === t && x.materia) || null }; }).filter(c => c.turnos.length);
+      return { g, turnos, fer: ferGrupo(g), celda: (d, t) => cells.find(x => x.day === d && x.turno === t && x.materia) || null }; }).filter(c => c.turnos.length);
     return { l: S.sem.lunes, feriados: S.sem.feriados || [], cols };
   }
   const cls = clasesSem(l), ids = [...new Set(cls.map(c => c.grupo_id))].map(id => S.grupos[id]).filter(Boolean).sort((a, b) => num(a.orden) - num(b.orden) || a.nombre.localeCompare(b.nombre, 'es'));
   const cols = ids.map(g => { const cg = cls.filter(c => c.grupo_id === g.id && c.materia), turnos = TURNOS.filter(t => cg.some(c => c.turno === t));
-    return { g, turnos, celda: (d, t) => cg.find(c => c.fecha === fDia(l, d) && c.turno === t) || null }; }).filter(c => c.turnos.length);
+    return { g, turnos, fer: S.sem && S.sem.lunes === l ? ferGrupo(g) : [], celda: (d, t) => cg.find(c => c.fecha === fDia(l, d) && c.turno === t) || null }; }).filter(c => c.turnos.length);
   return { l, feriados: S.sem && S.sem.lunes === l ? (S.sem.feriados || []) : [], cols };
 }
 async function horarioAlumnosPNG({ l, feriados, cols }) {
@@ -3392,7 +3398,7 @@ async function horarioAlumnosPNG({ l, feriados, cols }) {
     celda(x, y, cD, h, '#ffffff', '#000000', [DK_FULL[i]], `bold 15px ${F}`); x += cD;
     celda(x, y, cF, h, '#ffffff', '#000000', [fmtF(fDia(l, d))], `15px ${F}`); x += cF;
     cols.forEach(c => c.turnos.forEach(t => {
-      if (fer) { celda(x, y, cT, h, '#FDE8E8', '#C00000', ['FERIADO'], `bold 15px ${F}`); x += cT; return; }
+      if (fer || c.fer?.includes(d)) { celda(x, y, cT, h, '#FDE8E8', '#C00000', ['FERIADO'], `bold 15px ${F}`); x += cT; return; }
       const cl = c.celda(d, t);
       if (!cl) { celda(x, y, cT, h, '#ffffff', '#000000', ['X'], `bold 15px ${F}`); x += cT; return; }
       const [bg, fg] = imgMat(cl.materia);
@@ -4756,9 +4762,16 @@ const A = {
   'pool-extra': async el => {
     const g = el.dataset.g, d = el.dataset.v, gr = S.grupos[g]; if (!gr) return;
     const base = turnosDe(gr.dias?.[d] || '-'), libres = TURNOS.filter(t => !base.includes(t));   // lo que se puede sumar ese día
-    const ops = ['-', ...(libres.length === 2 ? ['M', 'T', 'MT'] : libres.map(t => t === 'Mañana' ? 'M' : 'T'))];
-    const x = ((S.poolExtra ||= {})[g] ||= {}), cur = x[d] || '-', sig = ops[(ops.indexOf(cur) + 1) % ops.length];
-    if (sig === '-') delete x[d]; else x[d] = sig;
+    const extras = libres.length === 2 ? ['M', 'T', 'MT'] : libres.map(t => t === 'Mañana' ? 'M' : 'T');
+    const ops = base.length ? ['-', 'F', ...extras] : ['-', ...extras];   // F = feriado solo para este grupo
+    const x = ((S.poolExtra ||= {})[g] ||= {}), fg = (S.poolFer ||= {})[g] || [];
+    const cur = fg.includes(d) ? 'F' : x[d] || '-', sig = ops[(ops.indexOf(cur) + 1) % ops.length];
+    S.poolFer[g] = fg.filter(k => k !== d); delete x[d];
+    if (sig === 'F') {
+      S.poolFer[g].push(d);
+      const ya = (S.borr?.data?.[g] || []).filter(b => b.day === d && b.materia && turnosDe(gr.dias?.[d] || '-').includes(b.turno));
+      if (ya.length) toast(`${DK_FULL[DK.indexOf(d)]} sin clase para ${gr.nombre}. Volvé a armar para que ${ya.map(b => matL(b.materia)).join(' y ')} vaya a otro día.`);
+    } else if (sig !== '-') x[d] = sig;
     (S.ui.poolAbiertos ||= new Set()).add(g); render(); await guardarPool(g);
   },
   'pool-mas': el => { (S.ui.poolMas ||= {})[el.dataset.g] = !S.ui.poolMas[el.dataset.g]; render(); },
@@ -5169,7 +5182,8 @@ const CH = {
   'pool-tema': el => { const it = (S.pool[el.dataset.g] || [])[+el.dataset.i]; if (!it) return; it.tema = el.value.trim(); guardarPool(el.dataset.g); },
   'pool-dia': el => { const it = (S.pool[el.dataset.g] || [])[+el.dataset.i]; if (!it) return; if (el.value) it.dia = el.value; else delete it.dia;
     const gr = S.grupos[el.dataset.g];   // día que el grupo no tiene: se suma como clase extra de esta semana (a la mañana)
-    if (el.value && gr && !turnosDe(diasSem(gr)[el.value]).length && !(S.sem.feriados || []).includes(el.value)) { ((S.poolExtra ||= {})[gr.id] ||= {})[el.value] = 'M'; toast(`Sumé el ${DK_FULL[DK.indexOf(el.value)].toLowerCase()} a la mañana como clase extra de esta semana. Para que sea a la tarde, tocá el día.`); } render(); guardarPool(el.dataset.g); },
+    if (el.value && gr && ferGrupo(gr).includes(el.value)) toast(`El ${DK_FULL[DK.indexOf(el.value)].toLowerCase()} es feriado para ${gr.nombre}: esa materia va a ir a otro día.`);
+    else if (el.value && gr && !turnosDe(diasSem(gr)[el.value]).length && !(S.sem.feriados || []).includes(el.value)) { ((S.poolExtra ||= {})[gr.id] ||= {})[el.value] = 'M'; toast(`Sumé el ${DK_FULL[DK.indexOf(el.value)].toLowerCase()} a la mañana como clase extra de esta semana. Para que sea a la tarde, tocá el día.`); } render(); guardarPool(el.dataset.g); },
   'pool-nivel': el => { const it = (S.pool[el.dataset.g] || [])[+el.dataset.i]; if (!it) return; if (el.value) it.nivel = el.value; else delete it.nivel; render(); guardarPool(el.dataset.g); },
   pagoMes: el => { S.ui.pagoMes = el.value || hoy().slice(0, 7); S.ui.pagoVer = ''; render(); },
   'pub-avisar': el => { S.ui.pubAvisar = el.checked; },
