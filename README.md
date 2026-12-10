@@ -109,6 +109,14 @@ En **Caja chica** (dirección y oficina; resumen en el Inicio de las dos): la pl
 - **Orden de los grupos**: la dirección mueve cada grupo con las flechas **▲▼** de su bloque, en el borrador (Armar horario) y en la Semana publicada. Sube o baja entre los grupos que se ven en esa pantalla; el orden se guarda para todos (`grupos.orden`, con `ordenar_grupos()`), y lo siguen la imagen para el grupo, los mensajes y las listas. No cambia quién recibe los mejores profes (eso es "prioridad"). Reordenar no se anota en la Actividad. Archivo `supabase/orden-grupos.sql`.
 - **Horas de clase de cada grupo**: en **Editar grupo → Horas de clase** se pone a qué hora empieza y termina la mañana y la tarde de ese grupo (sin cargar: 8:00 a 12:00 y 13:30 a 17:30). Se guardan en `grupos.horas` (`{"Mañana":{"ini":"08:00","fin":"12:00"},"Tarde":{"ini":"14:00","fin":"18:00"}}`; la base no acepta un fin antes del inicio). Salen en el título de cada grupo en el horario, en la imagen para alumnos y para profes, en el mensaje a cada profe, en Mi horario (alumno) y en las clases del profe; los avisos al celular de la noche y la mañana dicen esa hora, los de marcar entrada y salida llegan a esa hora, y la evaluación de la clase abre a esa hora. Archivo `supabase/horas-grupo.sql`.
 
+## Indicaciones de la clase y nota para el próximo profe
+
+- **Indicaciones** (para el profe; los alumnos no las ven): en **Armar horario**, cada materia tiene el botón **Indicaciones** (texto largo: cómo dar la clase, hasta dónde llegar). Se ve una vista previa debajo de la materia. Al publicar, cada clase toma las de su materia (si hay dos iguales, en el orden de la lista: la primera para la clase más temprana). La dirección también las cambia en la clase publicada (Semana → la clase); si vuelve a publicar, se reemplazan por las de Armar.
+- **El profe toca su clase** (Horario → Ver, Inicio → Ver clase, o "Indicaciones y notas" al llamar lista): ve materia, tema, las indicaciones completas y las **notas de los profes de las clases anteriores** del grupo (las de las 3 clases anteriores y la última de la misma materia, hasta 21 días, con quién la dejó).
+- **Nota para el próximo profe**: en esa misma ventana, el profe de la clase (del horario, el que la dio o el que pidió el cambio) la deja desde el día de la clase hasta 7 días después; la oficina y la dirección siempre. La ve el profe de las clases que siguen; la dirección la ve en la clase.
+- Los avisos de la noche y la mañana al profe agregan "📝 El profe anterior te dejó una nota" / "Tu clase tiene indicaciones".
+- Base: `clases.indicaciones`, `clases.nota_sig` (+ `nota_sig_por`, `nota_sig_en`); `detalle_clase(g, f, t)`, `dejar_nota_siguiente(g, f, t, nota)`, `es_mi_clase`, `notas_previas_int` (interna), `ind_bloques` (indicaciones de cada bloque al publicar). `publicar_semana` y `despublicar_horario` no borran clases con nota. Archivo `supabase/clase-notas.sql`.
+
 ## Feriado de un solo grupo
 
 - En **Horario → Armar horario**, en cada grupo, **Días de clase esta semana**: tocar un día en que el grupo tiene clase lo marca **feriado solo para ese grupo y esa semana** (chip rojo "Mar feriado"; el resumen dice "sin clase el martes"). Al seguir tocando: suma el otro turno como clase extra y después vuelve a lo normal. En un día sin clase, tocar suma clases extra como antes. **Días sin clases (feriados)** de arriba sigue siendo el feriado de la semana para todos los grupos.
@@ -186,6 +194,7 @@ supabase/publicar-alumnos.sql  publicar el horario solo para alumnos (también e
 supabase/descuentos-mes.sql  descuento por cuota en Gs. y ajustes de cuotas por mes (también está en schema.sql)
 supabase/clases-perdidas.sql  clases que perdió cada alumno (también está en schema.sql)
 supabase/feriados-grupo.sql  feriado de un solo grupo en una semana (también está en schema.sql)
+supabase/clase-notas.sql  indicaciones de la clase y nota para el próximo profe (también está en schema.sql)
 omr.js                  hoja de respuestas VIBE: el PDF para imprimir y el lector de la cámara
 supabase/importar-horarios.sql  trae los datos de la app vibe-horarios
 supabase/functions/     invitar (manda invitaciones), notificar (avisa fichas nuevas) y push (avisos al celular)
