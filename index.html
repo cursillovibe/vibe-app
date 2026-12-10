@@ -407,6 +407,15 @@ code.aj{font-size:12px;white-space:pre-wrap;word-break:break-all}
 .pool .it{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .pool .it .inp{flex:1;min-width:140px;padding:6px 9px;font-size:13px}
 .pool .it select.inp{flex:0 0 auto;min-width:0;width:auto}
+.pool .it .pool-ind{flex:0 0 auto}
+.pool .it .pool-ind.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
+.pool .it .it-ind{flex-basis:100%;color:var(--muted);cursor:pointer;padding:0 4px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cp-mat{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
+.cp-sec{margin-top:16px}
+.cp-sec h3{font-size:13px;margin:0 0 6px;color:var(--ink-2,#5a544c)}
+.cp-txt{white-space:pre-wrap;background:var(--sunken);border-radius:10px;padding:10px 12px;line-height:1.5;overflow-wrap:anywhere}
+.cp-nota+.cp-nota{margin-top:10px}
+.cp-nota small{display:block;margin-bottom:4px;color:var(--muted)}
 .tg{border:1px solid var(--line);background:var(--surface);border-radius:7px;padding:4px 7px;font-size:12px;cursor:pointer;color:var(--muted)}
 .tg[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
 .cnts{display:flex;flex-wrap:wrap;gap:6px}
@@ -2127,7 +2136,7 @@ function cardListasHoy() {
     const sub = c?.materia ? ` · ${esc(matL(c.materia))}${!isProfe() && c.profesor_id ? ' con ' + esc(primerN(c.profesor_id)) : ''}` : '';
     if (d) { const v = Object.values(d.marcas || {}); const p = v.filter(m => m === 'P' || m === 'T').length;
       return `<div class="row click" data-act="tomar" data-g="${esc(g.id)}" data-t="${tt}"><div class="t">${nom}<small>Tomada por ${esc(who(d.por))}${sub}</small></div><div class="r">${pill(p + '/' + n + ' presentes', 'ok')}</div></div>`; }
-    return `<div class="row"><div class="t">${nom}<small>${n} alumno${n === 1 ? '' : 's'}${sub}</small></div><div class="r"><button class="btn sm" data-act="tomar" data-g="${esc(g.id)}" data-t="${tt}">${ic('check')}${isProfe() ? 'Llamar lista' : 'Tomar lista'}</button></div></div>`;
+    return `<div class="row"><div class="t">${nom}<small>${n} alumno${n === 1 ? '' : 's'}${sub}${isProfe() && c?.indicaciones ? ' · 📝 con indicaciones' : ''}</small></div><div class="r">${isProfe() ? `<button class="btn sm ghost" data-act="clase-ver" data-g="${esc(g.id)}" data-f="${t}" data-t="${tt}">${ic('list')}Ver clase</button>` : ''}<button class="btn sm" data-act="tomar" data-g="${esc(g.id)}" data-t="${tt}">${ic('check')}${isProfe() ? 'Llamar lista' : 'Tomar lista'}</button></div></div>`;
   }).join('') || `<div class="empty">${isProfe() ? 'Hoy no tenés clases en el horario.' : 'Hoy no hay clases.'}</div>`}</div>${isProfe() ? `<div class="card-b" style="padding-top:0"><button class="btn sm ghost" data-act="cambio-nuevo">${ic('plus')}Voy a dar otra clase (pedir cambio)</button></div>` : ''}</div>`;
 }
 function cardExamenesRecientes() {
@@ -2293,8 +2302,8 @@ VIEWS.asistencia = () => {
   else if (soloVer && mc?.estado === 'rechazado') h += `<div class="banner bad">La dirección rechazó tu pedido para dar esta clase. Si hay un error, hablá con la dirección.</div>`;
   else if (soloVer) h += `<div class="banner click" data-act="cambio-nuevo" data-g="${esc(g.id)}" data-f="${esc(u.asisFecha)}" data-t="${esc(u.asisTurno)}"><span>Esta clase no está a tu nombre en el horario. Si la vas a dar vos, pedí el cambio: con el pedido ya podés llamar lista, y te cuenta para el pago cuando la dirección lo apruebe.</span><span class="btn sm primary">Pedir cambio</span></div>`;
   else if (mc?.estado === 'pendiente') h += `<div class="banner">Diste esta clase con un pedido de cambio: podés llamar lista, y te cuenta para el pago cuando la dirección lo apruebe.</div>`;
-  let info = '';
-  if (cl) { const dic = cl.dictada_por; info = `<div class="card-b" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-top:0">${mchip(cl.materia)}${cl.tema ? `<span>${esc(cl.tema)}</span>` : ''}${!isProfe() && cl.profesor_id ? `<small class="muted">· le toca a ${esc(profN(cl.profesor_id))}</small>` : ''}${dic ? pill(`Clase registrada${S.miProf && dic === S.miProf.id ? '' : ' a ' + primerN(dic)} · ${horaDe(cl.dictada_en)}`, 'ok') : ''}</div>`; }
+  let info = isProfe() ? `<div class="card-b" style="padding-top:0"><button class="btn sm ghost" data-act="clase-ver" data-g="${esc(g.id)}" data-f="${esc(u.asisFecha)}" data-t="${esc(u.asisTurno)}">${ic('list')}Indicaciones y notas de esta clase</button></div>` : '';
+  if (cl) { const dic = cl.dictada_por; info = `<div class="card-b" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-top:0">${isProfe() ? `<button class="btn sm ghost" data-act="clase-ver" data-g="${esc(g.id)}" data-f="${esc(u.asisFecha)}" data-t="${esc(u.asisTurno)}">${ic('list')}Indicaciones y notas</button>` : ''}${mchip(cl.materia)}${cl.tema ? `<span>${esc(cl.tema)}</span>` : ''}${!isProfe() && cl.profesor_id ? `<small class="muted">· le toca a ${esc(profN(cl.profesor_id))}</small>` : ''}${dic ? pill(`Clase registrada${S.miProf && dic === S.miProf.id ? '' : ' a ' + primerN(dic)} · ${horaDe(cl.dictada_en)}`, 'ok') : ''}</div>`; }
   h += `<div class="card"><div class="card-h"><div><h2>${esc(g.nombre)}${tl.length > 1 || u.asisTurno === 'Tarde' ? ' · ' + esc(u.asisTurno) : ''}</h2><small>${fechaLarga(u.asisFecha)}${saved ? ' · guardada por ' + esc(who(saved.por)) : ' · sin guardar'}</small></div>${soloVer ? '' : `<button class="btn sm" data-act="asis-todos">Marcar todos presentes</button>`}</div>${info}
     ${al.length ? `<div class="rows">${al.map(a => { const m = D.marcas[a.id] || ''; const na = D.notas[a.id] || ''; return `<div class="row"><div class="t">${esc(nombreA(a))}${na ? `<small class="na">${ic('edit')} ${esc(na)}</small>` : ''}</div><div class="att" role="group" aria-label="Asistencia de ${esc(nombreA(a))}">${['P', 'A', 'T', 'J'].map(v => `<button data-act="marca" data-id="${esc(a.id)}" data-v="${v}" aria-pressed="${m === v}" title="${{ P: 'Presente', A: 'Ausente', T: 'Tarde', J: 'Justificada' }[v]}" ${dis}>${v}</button>`).join('')}${soloVer ? '' : `<button class="nb ${na ? 'on' : ''}" data-act="asis-nota" data-id="${esc(a.id)}" title="Anotar algo de este alumno" aria-label="Nota sobre ${esc(nombreA(a))}">${ic('edit')}</button>`}</div></div>`; }).join('')}</div>` : '<div class="empty">Este grupo no tiene alumnos activos.</div>'}
     ${soloVer ? (D.nota ? `<div class="nclase"><label>Observaciones de la clase</label><div class="ro">${esc(D.nota)}</div></div>` : '') : `<div class="nclase"><label for="asis-nota">Observaciones de la clase <small class="muted" style="font-weight:400">(opcional · las ve la oficina, no los alumnos)</small></label>
@@ -3115,12 +3124,37 @@ function openClaseForm(id) {
   openModal('Clase', `<p class="muted" style="margin:0 0 12px">${esc(gName(c.grupo_id))} · ${fechaLarga(c.fecha)} · ${esc(turnoHs(S.grupos[c.grupo_id], c.turno))}</p><div class="form">
     <div class="fld"><label for="cl-mat">Materia</label><select class="inp" id="cl-mat"><option value="">—</option>${Object.keys(MATS).filter(k => MATS[k].activa !== false || c.materia === k).map(k => `<option value="${k}" ${c.materia === k ? 'selected' : ''}>${esc(MATS[k].l)}</option>`).join('')}</select></div>
     <div class="fld"><label for="cl-tema">Tema</label><input class="inp" id="cl-tema" value="${esc(c.tema || '')}"></div>
+    <div class="fld full"><label for="cl-ind">Indicaciones para el profe <small class="muted" style="font-weight:400">(los alumnos no las ven)</small></label><textarea class="inp" id="cl-ind" rows="4" maxlength="2000" placeholder="Ej: dar primero la teoría con 2 ejemplos; sí o sí llegar hasta factoreo">${esc(c.indicaciones || '')}</textarea><span class="hint">Si volvés a publicar la semana, se reemplazan por las de esa materia en Armar horario.</span></div>
+    ${c.nota_sig ? `<div class="fld full"><label>Nota para el próximo profe${c.nota_sig_por ? ' · de ' + esc(who(c.nota_sig_por)) : ''}</label><div class="cp-txt">${esc(c.nota_sig)}</div></div>` : ''}
     <div class="fld"><label for="cl-prof">Profe del horario</label><select class="inp" id="cl-prof">${opt(c.profesor_id, 'Sin profe')}</select></div>
     ${c.fecha >= hoy() ? libresClase(c) : ''}
     <div class="fld"><label for="cl-dict">Dio la clase (cuenta para el pago)</label><select class="inp" id="cl-dict">${opt(c.dictada_por, 'Nadie todavía')}</select><span class="hint">${c.dictada_en ? `Lista llamada a las ${horaDe(c.dictada_en)}. ` : ''}Si elegís a otro profe, la clase pasa a su nombre (cambio aprobado).</span></div>
     ${tieneNotas(c) ? `<div class="fld full"><label>Lo que anotó el profe al llamar lista</label>${notaHtml(c)}</div>` : ''}
     <div class="fld full"><label for="cl-obs">Observación de la oficina</label><input class="inp" id="cl-obs" value="${esc(c.obs || '')}" placeholder="Ej: firmó en papel, se cambió con otro profe"></div></div>`,
     `<button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="clase-guardar" data-id="${esc(id)}">Guardar</button>`);
+}
+
+/* ---------- la clase, para el profe que la da: tema, indicaciones, notas de los profes anteriores y su nota ---------- */
+let CP = null;
+async function openClaseProfe(g, f, t) {
+  CP = { g, f, t, d: null }; const c = claseDe(g, f, t);
+  openModal(c?.materia ? matL(c.materia) + ' · ' + gName(g) : 'Tu clase · ' + gName(g), `<p class="muted" style="margin:0 0 10px">${fechaLarga(f)} · ${esc(turnoHs(S.grupos[g], t))}</p><div id="cp-b"><div class="loading">Cargando…</div></div>`,
+    `<button class="btn" data-act="close">Cerrar</button>${f === hoy() && isProfe() && !(c && c.dictada_por) ? `<button class="btn primary" data-act="tomar" data-g="${esc(g)}" data-t="${esc(t)}">${ic('check')}Llamar lista</button>` : ''}`);
+  const { data, error } = await S.sb.rpc('detalle_clase', { g, f, t });
+  if (!CP || CP.g !== g || CP.f !== f || CP.t !== t || !$('#cp-b')) return;
+  if (error) { $('#cp-b').innerHTML = `<div class="err">${esc(errText(error))}</div>`; return; }
+  CP.d = data || {}; pintarClaseProfe();
+}
+function pintarClaseProfe() {
+  const d = CP?.d, b = $('#cp-b'); if (!d || !b) return; const pv = d.previas || [];
+  let h = `<div class="cp-mat">${d.materia ? mchip(d.materia) : '<span class="muted">Sin materia en el horario</span>'}${d.tema ? `<b>${esc(d.tema)}</b>` : ''}</div>`;
+  h += `<div class="cp-sec"><h3>Indicaciones de la dirección</h3>${d.indicaciones ? `<div class="cp-txt">${esc(d.indicaciones)}</div>` : '<p class="muted" style="margin:0">Sin indicaciones para esta clase.</p>'}</div>`;
+  h += `<div class="cp-sec"><h3>Notas de los profes de las clases anteriores</h3>${pv.length ? pv.map(n => `<div class="cp-nota"><small>${DK_FULL[DK.indexOf(dkDe(n.fecha))]} ${dm(n.fecha)} · ${esc(n.turno)}${n.materia ? ' · ' + esc(matL(n.materia)) : ''}${n.tema ? ' — ' + esc(n.tema) : ''} · <b>${esc(n.autor_nombre)}</b></small><div class="cp-txt">${esc(n.nota)}</div></div>`).join('') : '<p class="muted" style="margin:0">Nadie dejó notas en las últimas clases de este grupo.</p>'}</div>`;
+  if (d.puede_nota) h += `<div class="cp-sec"><h3><label for="cp-nota">Tu nota para el próximo profe</label></h3><textarea class="inp" id="cp-nota" rows="4" maxlength="2000" placeholder="Ej: llegué hasta el ejercicio 12 de la pág. 30; faltó factoreo por agrupación">${esc(d.nota_sig || '')}</textarea>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap"><button class="btn sm primary" data-act="cp-nota-guardar">Guardar nota</button><small class="muted" id="cp-nota-est">${d.nota_sig_en ? 'Guardada' + (d.nota_sig_autor ? ' por ' + esc(d.nota_sig_autor) : '') + ' el ' + fmtF(String(d.nota_sig_en).slice(0, 10)) + ' a las ' + horaDe(d.nota_sig_en) : 'La ven los profes de las próximas clases de este grupo.'}</small></div></div>`;
+  else if (d.nota_sig) h += `<div class="cp-sec"><h3>Nota para el próximo profe</h3><div class="cp-txt">${esc(d.nota_sig)}</div></div>`;
+  else if (CP.f > hoy()) h += `<p class="muted" style="margin:16px 0 0">Después de dar la clase vas a poder dejarle una nota al próximo profe.</p>`;
+  b.innerHTML = h;
 }
 
 /* armado (dirección) */
@@ -3148,7 +3182,7 @@ function vHorArmar() {
       return `<button class="chip ${extra ? 'dia-ex' : ef === '-' ? 'dia-no' : ''}" data-act="pool-extra" data-g="${esc(g.id)}" data-v="${d}" title="${extra ? 'Clase extra solo esta semana: tocá para cambiar o quitar' : base === '-' ? 'Tocá para sumar clases extra este día, solo esta semana' : 'Tocá para marcarlo feriado (sin clase) o sumar el otro turno, solo esta semana'}">${d}${lbl}${extra ? ' · extra' : ''}</button>`; };
     h += `<div class="card"><div class="card-h"><h2>${esc(g.nombre)} ${g.prioridad ? pill('mejores profes', 'acc') : ''}</h2><small class="${lista.length > nb ? 'bad-t' : ''}">${lista.length} materia${lista.length === 1 ? '' : 's'} · ${nb} bloque${nb === 1 ? '' : 's'}${nEx ? ` (${nEx} extra)` : ''}${gf.length ? ` · sin clase el ${gf.map(d => DK_FULL[DK.indexOf(d)].toLowerCase()).join(' y el ')}` : ''}${lista.length > nb ? ' — sobran materias: sumá días extra o quitá materias' : ''}${!nb ? ' — cargá los turnos del grupo o sumá días extra' : ''}</small></div><div class="card-b pool">
       <div class="dias-sem"><small class="muted">Días de clase esta semana (tocá un día para marcarlo feriado o sumar clases extra, solo para este grupo y esta semana):</small><div class="chips">${DK.map(chipDia).join('')}</div></div>
-      ${lista.map((it, i) => `<div class="it">${i > 0 ? `<button class="tg" data-act="pool-seg" data-g="${esc(g.id)}" data-i="${i}" aria-pressed="${!!it.seguida}" title="Va el día siguiente a la de arriba">⛓</button>` : ''}${mchip(it.mat)}<input class="inp" id="pt-${esc(g.id)}-${i}" data-ch="pool-tema" data-g="${esc(g.id)}" data-i="${i}" value="${esc(it.tema || '')}" placeholder="tema (opcional)" aria-label="Tema"><select class="inp" data-ch="pool-dia" data-g="${esc(g.id)}" data-i="${i}" aria-label="Fijar día"><option value="">Día: libre</option>${DK.map(k => `<option ${it.dia === k ? 'selected' : ''}>${k}</option>`).join('')}</select>${it.mat !== 'examen' ? `<select class="inp" data-ch="pool-nivel" data-g="${esc(g.id)}" data-i="${i}" aria-label="Nivel mínimo del profe"><option value="">Nivel: libre</option><option value="medio" ${it.nivel === 'medio' ? 'selected' : ''}>Medio (≥6)</option><option value="alto" ${it.nivel === 'alto' ? 'selected' : ''}>Alto (≥8)</option></select>` : ''}<button class="x" data-act="pool-del" data-g="${esc(g.id)}" data-i="${i}" aria-label="Quitar">${ic('trash')}</button></div>`).join('') || '<span class="muted">Sin materias cargadas: este grupo no entra en el horario de la semana.</span>'}
+      ${lista.map((it, i) => `<div class="it">${i > 0 ? `<button class="tg" data-act="pool-seg" data-g="${esc(g.id)}" data-i="${i}" aria-pressed="${!!it.seguida}" title="Va el día siguiente a la de arriba">⛓</button>` : ''}${mchip(it.mat)}<input class="inp" id="pt-${esc(g.id)}-${i}" data-ch="pool-tema" data-g="${esc(g.id)}" data-i="${i}" value="${esc(it.tema || '')}" placeholder="tema (opcional)" aria-label="Tema"><button class="btn sm ghost pool-ind ${it.ind ? 'on' : ''}" data-act="pool-ind" data-g="${esc(g.id)}" data-i="${i}" title="Indicaciones para el profe: cómo dar la clase, hasta dónde llegar (los alumnos no las ven)">${ic('edit')}${it.ind ? 'Indicaciones ✓' : 'Indicaciones'}</button><select class="inp" data-ch="pool-dia" data-g="${esc(g.id)}" data-i="${i}" aria-label="Fijar día"><option value="">Día: libre</option>${DK.map(k => `<option ${it.dia === k ? 'selected' : ''}>${k}</option>`).join('')}</select>${it.mat !== 'examen' ? `<select class="inp" data-ch="pool-nivel" data-g="${esc(g.id)}" data-i="${i}" aria-label="Nivel mínimo del profe"><option value="">Nivel: libre</option><option value="medio" ${it.nivel === 'medio' ? 'selected' : ''}>Medio (≥6)</option><option value="alto" ${it.nivel === 'alto' ? 'selected' : ''}>Alto (≥8)</option></select>` : ''}<button class="x" data-act="pool-del" data-g="${esc(g.id)}" data-i="${i}" aria-label="Quitar">${ic('trash')}</button>${it.ind ? `<small class="it-ind" data-act="pool-ind" data-g="${esc(g.id)}" data-i="${i}" title="Tocá para ver o cambiar">📝 ${esc(it.ind.replace(/\s+/g, ' '))}</small>` : ''}</div>`).join('') || '<span class="muted">Sin materias cargadas: este grupo no entra en el horario de la semana.</span>'}
       ${(() => { const mias = matsDe(g), otras = MAT_KEYS.filter(k => !mias.includes(k)), ver = !!S.ui.poolMas?.[g.id]; const b = k => `<button class="tg" data-act="pool-add" data-g="${esc(g.id)}" data-v="${k}">+ ${esc(matL(k))}</button>`;
         return `<div class="chips" style="margin-top:4px">${[...mias, 'examen'].map(b).join('')}${otras.length ? `<button class="lnk" data-act="pool-mas" data-g="${esc(g.id)}" style="margin-left:6px">${ver ? 'Ocultar otras materias' : `Otras materias (${otras.length})`}</button>` : ''}${isAdmin() ? `<button class="lnk" data-act="mat-nueva" style="margin-left:10px">${ic('plus')}Agregar materia</button>` : ''}</div>${ver && otras.length ? `<div class="chips" style="margin-top:4px;opacity:.8">${otras.map(b).join('')}</div>` : ''}`; })()}</div></div>`;
   });
@@ -3902,7 +3936,8 @@ function rowClaseProfe(c) {
   else if (c.materia === 'examen') r = pill('Examen');
   else if (c.fecha === t) r = `<button class="btn sm primary" data-act="tomar" data-g="${esc(c.grupo_id)}" data-t="${esc(c.turno)}">${ic('check')}Llamar lista</button>`;
   else if (c.fecha < t) r = pill('Sin lista', 'bad');
-  return `<div class="row"><div class="t">${c.fecha === t ? '<b>Hoy</b>' : dkDe(c.fecha) + ' ' + dm(c.fecha)} · ${esc(turnoHs(S.grupos[c.grupo_id], c.turno))} · ${esc(gName(c.grupo_id))}<small>${c.materia ? esc(matL(c.materia)) : 'Sin clase publicada'}${c.tema ? ' — ' + esc(c.tema) : ''}${x ? ' · pedido de cambio' : ''}${tieneNotas(c) ? ' · ✎ con observaciones' : ''}</small></div><div class="r">${r}</div></div>`;
+  const ver = `data-act="clase-ver" data-g="${esc(c.grupo_id)}" data-f="${esc(c.fecha)}" data-t="${esc(c.turno)}"`;
+  return `<div class="row"><div class="t click" ${ver} title="Ver la clase: indicaciones y notas">${c.fecha === t ? '<b>Hoy</b>' : dkDe(c.fecha) + ' ' + dm(c.fecha)} · ${esc(turnoHs(S.grupos[c.grupo_id], c.turno))} · ${esc(gName(c.grupo_id))}<small>${c.materia ? esc(matL(c.materia)) : 'Sin clase publicada'}${c.tema ? ' — ' + esc(c.tema) : ''}${x ? ' · pedido de cambio' : ''}${c.indicaciones ? ' · 📝 con indicaciones' : ''}${tieneNotas(c) ? ' · ✎ con observaciones' : ''}</small></div><div class="r"><button class="btn sm ghost" ${ver}>${ic('list')}Ver</button>${r}</div></div>`;
 }
 
 /* horario del alumno: materia y tema, sin el profe */
@@ -4587,6 +4622,18 @@ const A = {
   'hor-sem': el => { const d = +el.dataset.d; S.ui.horLunes = d ? addDays(S.ui.horLunes || lunesDe(hoy()), d) : lunesDe(hoy()); render(); },
   'arm-sem': async el => { const d = +el.dataset.d; S.ui.armLunes = d ? addDays(S.ui.armLunes || lunesSig(), d) : lunesSig(); S.loaded.semana = false; S.sem = null; render(); await load(['semana']); },
   'clase-editar': el => openClaseForm(el.dataset.id),
+  'clase-ver': el => openClaseProfe(el.dataset.g, el.dataset.f, el.dataset.t),
+  'cp-nota-guardar': async el => {
+    if (!CP?.d) return; const v = ($('#cp-nota')?.value || '').trim().slice(0, 2000);
+    el.classList.add('disabled'); const r = await run(S.sb.rpc('dejar_nota_siguiente', { g: CP.g, f: CP.f, t: CP.t, nota: v }), v ? 'Nota guardada: la va a ver el próximo profe' : 'Nota borrada');
+    el.classList.remove('disabled'); if (r === null || r === false) return;
+    CP.d.nota_sig = v || null; CP.d.nota_sig_en = new Date().toISOString(); CP.d.nota_sig_autor = S.perfil?.nombre || null; pintarClaseProfe();
+  },
+  'pool-ind': el => { const g = el.dataset.g, i = +el.dataset.i, it = (S.pool[g] || [])[i]; if (!it) return;
+    openModal('Indicaciones · ' + matL(it.mat) + (it.tema ? ' — ' + it.tema : ''), `<div class="form"><div class="fld full"><label for="pi-ind">Para el profe de esta clase</label><textarea class="inp" id="pi-ind" rows="8" maxlength="2000" placeholder="Ej: dar la teoría con 2 ejemplos y después ejercicios de la pág. 30; sí o sí llegar hasta factoreo por agrupación">${esc(it.ind || '')}</textarea><span class="hint">Las ve el profe al tocar su clase en la app (y la oficina). Los alumnos no las ven. Salen en la clase cuando publicás el horario.</span></div></div>`,
+      `<button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="pool-ind-ok" data-g="${esc(g)}" data-i="${i}">Guardar</button>`); setTimeout(() => $('#pi-ind')?.focus(), 50); },
+  'pool-ind-ok': async el => { const g = el.dataset.g, it = (S.pool[g] || [])[+el.dataset.i]; if (!it) return closeModal();
+    const v = ($('#pi-ind')?.value || '').trim().slice(0, 2000); if (v) it.ind = v; else delete it.ind; closeModal(); render(); await guardarPool(g); },
   'cl-libre': el => { const s2 = $('#cl-prof'); if (!s2) return; s2.value = el.dataset.id; document.querySelectorAll('[data-act="cl-libre"]').forEach(b => b.setAttribute('aria-pressed', String(b === el))); },
   'libres-tog': () => { S.ui.libresOff = !S.ui.libresOff; try { localStorage.setItem('vibe-libres-off', S.ui.libresOff ? '1' : '0'); } catch (e) { } render(); },
   'cambio-nuevo': el => openCambio(el.dataset.g, el.dataset.f, el.dataset.t),
@@ -4738,7 +4785,7 @@ const A = {
   },
   'clase-guardar': async el => {
     const id = el.dataset.id, c = S.clases[id]; const dict = $('#cl-dict').value || null;
-    const row = { materia: $('#cl-mat').value || null, tema: $('#cl-tema').value.trim() || null, profesor_id: $('#cl-prof').value || null, dictada_por: dict, obs: $('#cl-obs').value.trim() || null,
+    const row = { materia: $('#cl-mat').value || null, tema: $('#cl-tema').value.trim() || null, indicaciones: $('#cl-ind').value.trim().slice(0, 2000) || null, profesor_id: $('#cl-prof').value || null, dictada_por: dict, obs: $('#cl-obs').value.trim() || null,
       dictada_en: dict ? (c.dictada_por === dict && c.dictada_en ? c.dictada_en : (c.dictada_en || new Date().toISOString())) : null };
     if (row.materia === 'examen') row.profesor_id = null;
     else if (dict && dict !== row.profesor_id) row.profesor_id = dict;   // la dirección decide quién la dio: queda a su nombre
