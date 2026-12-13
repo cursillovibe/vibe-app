@@ -109,6 +109,12 @@ En **Caja chica** (dirección y oficina; resumen en el Inicio de las dos): la pl
 - **Orden de los grupos**: la dirección mueve cada grupo con las flechas **▲▼** de su bloque, en el borrador (Armar horario) y en la Semana publicada. Sube o baja entre los grupos que se ven en esa pantalla; el orden se guarda para todos (`grupos.orden`, con `ordenar_grupos()`), y lo siguen la imagen para el grupo, los mensajes y las listas. No cambia quién recibe los mejores profes (eso es "prioridad"). Reordenar no se anota en la Actividad. Archivo `supabase/orden-grupos.sql`.
 - **Horas de clase de cada grupo**: en **Editar grupo → Horas de clase** se pone a qué hora empieza y termina la mañana y la tarde de ese grupo (sin cargar: 8:00 a 12:00 y 13:30 a 17:30). Se guardan en `grupos.horas` (`{"Mañana":{"ini":"08:00","fin":"12:00"},"Tarde":{"ini":"14:00","fin":"18:00"}}`; la base no acepta un fin antes del inicio). Salen en el título de cada grupo en el horario, en la imagen para alumnos y para profes, en el mensaje a cada profe, en Mi horario (alumno) y en las clases del profe; los avisos al celular de la noche y la mañana dicen esa hora, los de marcar entrada y salida llegan a esa hora, y la evaluación de la clase abre a esa hora. Archivo `supabase/horas-grupo.sql`.
 
+## "No puedo esta semana" en la disponibilidad
+
+- En **Tu disponibilidad** (Horario del profe), además de marcar sus turnos libres, el profe tiene **No puedo esta semana**: pregunta el motivo (opcional) y envía la disponibilidad sin turnos. También hay un campo **Observación** (opcional) que va con cualquier envío. Si toca "Enviar disponibilidad" sin marcar nada, la app le pregunta si es que no puede.
+- La dirección lo ve en **Disponibilidad**: "N de M profes respondieron · K no pueden", estado **No puede** (distinto de **Pendiente**) y la observación 📝 debajo del nombre; también al tocar Editar. "Avisar a los que faltan" y los recordatorios al celular no incluyen a quien avisó que no puede. En Armar horario, "Clases por profe" lo muestra como "no puede" (no en rojo), y en "¿Quién está libre?" aparece aparte.
+- "No puede" = disponibilidad enviada sin ningún turno (el armado no le asigna clases, como antes). Base: `disponibilidad.nota` (hasta 500). Archivo `supabase/disp-nota.sql`.
+
 ## Indicaciones de la clase y nota para el próximo profe
 
 - **Indicaciones** (para el profe; los alumnos no las ven): en **Armar horario**, cada materia tiene el botón **Indicaciones** (texto largo: cómo dar la clase, hasta dónde llegar). Se ve una vista previa debajo de la materia. Al publicar, cada clase toma las de su materia (si hay dos iguales, en el orden de la lista: la primera para la clase más temprana). La dirección también las cambia en la clase publicada (Semana → la clase); si vuelve a publicar, se reemplazan por las de Armar.
@@ -195,6 +201,7 @@ supabase/descuentos-mes.sql  descuento por cuota en Gs. y ajustes de cuotas por 
 supabase/clases-perdidas.sql  clases que perdió cada alumno (también está en schema.sql)
 supabase/feriados-grupo.sql  feriado de un solo grupo en una semana (también está en schema.sql)
 supabase/clase-notas.sql  indicaciones de la clase y nota para el próximo profe (también está en schema.sql)
+supabase/disp-nota.sql  "no puedo esta semana" y observación en la disponibilidad (también está en schema.sql)
 omr.js                  hoja de respuestas VIBE: el PDF para imprimir y el lector de la cámara
 supabase/importar-horarios.sql  trae los datos de la app vibe-horarios
 supabase/functions/     invitar (manda invitaciones), notificar (avisa fichas nuevas) y push (avisos al celular)
