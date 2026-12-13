@@ -171,6 +171,7 @@ tr.click:hover td{background:var(--sunken)}
 .aj-acc{display:flex;gap:6px;justify-content:flex-end;flex-wrap:nowrap}
 .aj-res{padding:10px 12px;border-radius:10px;background:var(--sunken);line-height:1.5}
 .cta td.n{white-space:nowrap}
+.disp-nota{display:block;max-width:260px;white-space:normal;color:var(--muted);line-height:1.35;margin-top:2px}
 .pd-res{display:flex;flex-wrap:wrap;align-items:center;gap:6px 4px;padding-top:12px;padding-bottom:12px}
 .pd-n{margin:0 10px 0 4px;font-size:13px}
 
@@ -3037,7 +3038,7 @@ function dispSem(l) {
       try {
         const { data: w, error } = await S.sb.from('semanas').select('id, lunes').eq('lunes', l).maybeSingle(); if (error) throw error;
         let rows = [];
-        if (w) { const r = await S.sb.from('disponibilidad').select('profesor_id, dias, enviado').eq('semana_id', w.id); if (r.error) throw r.error; rows = r.data || []; }
+        if (w) { const r = await S.sb.from('disponibilidad').select('profesor_id, dias, enviado, nota').eq('semana_id', w.id); if (r.error) throw r.error; rows = r.data || []; }
         S.dispSemC[l] = { ok: true, rows };
       } catch (e) { console.warn('disponibilidad de la semana', e); S.dispSemC[l] = { ok: true, rows: [], error: true }; }
       render();
@@ -3063,9 +3064,11 @@ function cardLibres(l) {
   const filas = [];
   for (let i = 0; i < 7; i++) { const f = addDays(l, i); if (f < desde) continue; TURNOS.forEach(t => { const L = libresEn(f, t, ds.rows); if (L.length) filas.push({ f, t, L }); }); }
   const sinCargar = profsActivos().filter(p => !ds.rows.some(r => r.profesor_id === p.id && r.enviado));
+  const noPueden = profsActivos().map(p => ({ p, r: ds.rows.find(r => r.profesor_id === p.id) })).filter(x => noPuede(x.r));
   const chip = x => x.ocupado ? `<span class="pill" style="opacity:.6" title="Ya da clase a esa hora">${esc(x.p.nombre)} · da clase en ${esc(gName(x.ocupado.grupo_id))}</span>` : pill(x.p.nombre, 'ok');
   return `<div class="card">${head}<div class="rows">${filas.map(({ f, t, L }) => { const n = L.filter(x => !x.ocupado).length;
       return `<div class="row"><div class="t"><b>${esc(diaTxt(f))}</b> · ${esc(t)}<small>${n ? `${n} libre${n === 1 ? '' : 's'} sin clase` : 'Los que marcaron libre ya dan clase a esa hora'}</small><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${L.sort((a, b) => !!a.ocupado - !!b.ocupado || a.p.nombre.localeCompare(b.p.nombre, 'es')).map(chip).join('')}</div></div></div>`; }).join('') || `<div class="empty">Nadie marcó libre ${esta ? 'de hoy en adelante' : 'en esta semana'}.</div>`}</div>
+    ${noPueden.length ? `<div class="card-b"><small class="muted">Avisaron que no pueden esta semana: ${noPueden.map(x => esc(x.p.nombre) + (x.r.nota ? ` (${esc(x.r.nota)})` : '')).join(', ')}.</small></div>` : ''}
     ${sinCargar.length ? `<div class="card-b"><small class="muted">No cargaron disponibilidad esta semana: ${esc(sinCargar.map(p => p.nombre).join(', '))}.</small></div>` : ''}</div>`;
 }
 // en el detalle de una clase: quién marcó libre ese turno (con su puntaje en la materia)
@@ -3165,8 +3168,8 @@ function semWkh(act) {
 function vHorArmar() {
   const w = S.sem, l = w.lunes, fer = w.feriados || [], gs = gruposActivos();
   let h = semWkh('arm-sem');
-  const env = S.dispRows.filter(r => r.enviado).length, act = profsActivos().length;
-  h += `<div class="banner"><span><b>${env} de ${act}</b> profes enviaron su disponibilidad para esta semana.</span>${env < act ? `<button class="btn sm" data-act="hortab" data-v="disp">Ver quién falta</button>` : ''}</div>`;
+  const env = S.dispRows.filter(r => r.enviado).length, act = profsActivos().length, nNo = S.dispRows.filter(noPuede).length;
+  h += `<div class="banner"><span><b>${env} de ${act}</b> profes respondieron su disponibilidad para esta semana${nNo ? ` (${nNo} no ${nNo === 1 ? 'puede' : 'pueden'})` : ''}.</span>${env < act ? `<button class="btn sm" data-act="hortab" data-v="disp">Ver quién falta</button>` : ''}</div>`;
   h += `<div class="card"><div class="card-h"><h2>Días sin clases (feriados)</h2></div><div class="card-b chips">${DK.map(k => `<button class="chip" data-act="arm-fer" data-v="${k}" aria-pressed="${fer.includes(k)}">${k} ${dm(fDia(l, k))}</button>`).join('')}</div></div>`;
   if (!gs.length) return h + `<div class="card"><div class="empty">No hay grupos activos. Creá los grupos y cargá el turno de cada día.</div></div>`;
   h += `<div class="card"><div class="card-h"><h2>Materias de la semana</h2><small>Cargá qué se da en cada grupo; el día lo elige el armado según los profes libres. Un grupo sin materias no entra en el horario.</small></div></div>`;
@@ -3206,9 +3209,10 @@ function conteoBorr() {
 }
 function vBorrador() {
   const w = S.sem, l = w.lunes, gs = gruposActivos().filter(enSemana), conteo = conteoBorr();
-  const env = id => !!S.dispRows.find(r => r.profesor_id === id)?.enviado;
+  const env = id => { const r = S.dispRows.find(x => x.profesor_id === id); return !!r?.enviado && !noPuede(r); };
+  const npue = id => noPuede(S.dispRows.find(x => x.profesor_id === id));
   const lista = profsActivos().sort((a, b) => (conteo[b.id] || 0) - (conteo[a.id] || 0) || a.nombre.localeCompare(b.nombre, 'es'));
-  let h = `<div class="card"><div class="card-h"><h2>Clases por profe</h2><small>En rojo: envió disponibilidad y quedó sin clases</small></div><div class="card-b cnts">${lista.map(p => { const n = conteo[p.id] || 0; return `<span class="${n ? '' : env(p.id) ? 'cero' : 'nada'}" title="${esc(p.nombre)}">${esc(p.nombre.split(' ')[0])} ${n || env(p.id) ? `<b>${n}</b>` : '<small>no envió</small>'}</span>`; }).join('')}</div></div>`;
+  let h = `<div class="card"><div class="card-h"><h2>Clases por profe</h2><small>En rojo: envió disponibilidad y quedó sin clases</small></div><div class="card-b cnts">${lista.map(p => { const n = conteo[p.id] || 0; return `<span class="${n ? '' : env(p.id) ? 'cero' : 'nada'}" title="${esc(p.nombre)}">${esc(p.nombre.split(' ')[0])} ${n || env(p.id) ? `<b>${n}</b>` : npue(p.id) ? '<small>no puede</small>' : '<small>no envió</small>'}</span>`; }).join('')}</div></div>`;
   h += `<small class="muted"><span class="fxl">${ic('pin')}</span> = fijado a mano: al volver a armar queda como está. Tocá el pin de un bloque para fijarlo o soltarlo.</small>`;
   gs.forEach(g => {
     const cells = celdasBorr(g);
@@ -3478,16 +3482,21 @@ function mensajesProfes() {
 }
 
 /* disponibilidad */
+// cuántos turnos marcó libres; "no puede" = la envió sin ningún turno (avisó que esa semana no puede)
+const nLibres = d => DK.reduce((a, k) => a + (d?.[k]?.['Mañana'] ? 1 : 0) + (d?.[k]?.['Tarde'] ? 1 : 0), 0);
+const noPuede = r => !!r?.enviado && !nLibres(r.dias);
+const pillDisp = r => !r?.enviado ? pill('Pendiente', 'pend') : noPuede(r) ? pill('No puede', 'bad') : pill('Cargó', 'ok');
 function vHorDisp() {
   const w = S.sem, est = estadoCarga(w), reab = cargaReabierta(w), ps = profsActivos();
   const envi = new Set(S.dispRows.filter(r => r.enviado).map(r => r.profesor_id)); const pend = ps.filter(p => !envi.has(p.id));
+  const nNo = ps.filter(p => noPuede(S.dispRows.find(x => x.profesor_id === p.id))).length;
   let h = semWkh('arm-sem');
   if (S.miProf && w.lunes === lunesSig()) h += cardMiDisp();
-  h += `<div class="card"><div class="card-h"><div><h2>${ps.length - pend.length} de ${ps.length} profes cargaron</h2><small>${est === 'abierta' ? (reab ? 'Carga reabierta hasta el domingo a la noche' : 'Carga abierta · cierra el sábado a las 17:00') : est === 'antes' ? 'La carga abre el miércoles' : 'Carga cerrada'}</small></div>
+  h += `<div class="card"><div class="card-h"><div><h2>${ps.length - pend.length} de ${ps.length} profes respondieron</h2><small>${nNo ? `${nNo} no ${nNo === 1 ? 'puede' : 'pueden'} esta semana · ` : ''}${est === 'abierta' ? (reab ? 'Carga reabierta hasta el domingo a la noche' : 'Carga abierta · cierra el sábado a las 17:00') : est === 'antes' ? 'La carga abre el miércoles' : 'Carga cerrada'}</small></div>
     <div class="actions">${est === 'cerrada' ? `<button class="btn sm" data-act="carga-reabrir">Reabrir hasta el domingo</button>` : ''}${reab ? `<button class="btn sm ghost danger" data-act="carga-cerrar">Cerrar ahora</button>` : ''}<button class="btn sm wa ${pend.length ? '' : 'disabled'}" data-act="carga-wa">${ic('wa')}Avisar a los que faltan</button></div></div>
     <div class="tw"><table class="dispg"><thead><tr><th>Profe</th><th>Estado</th>${DK.map(k => `<th>${k}<br><small>${dm(fDia(w.lunes, k))}</small></th>`).join('')}${isAdmin() ? '<th></th>' : ''}</tr></thead><tbody>${ps.map(p => { const r = S.dispRows.find(x => x.profesor_id === p.id); const d = r?.dias || {};
-      return `<tr><td><b>${esc(p.nombre)}</b>${p.user_id ? '' : '<br><small class="muted">todavía no entró a la app</small>'}</td><td>${r?.enviado ? pill('Cargó', 'ok') : pill('Pendiente', 'pend')}</td>${DK.map(k => `<td><span class="dots" title="Mañana / Tarde"><i class="${d[k]?.['Mañana'] ? 'm' : ''}"></i><i class="${d[k]?.['Tarde'] ? 't' : ''}"></i></span></td>`).join('')}${isAdmin() ? `<td><button class="btn sm ghost" data-act="disp-editar" data-tipo="profe" data-id="${esc(p.id)}" aria-label="Editar la disponibilidad de ${esc(p.nombre)}">${ic('edit')}Editar</button></td>` : ''}</tr>`; }).join('') || '<tr><td colspan="10" class="muted">Todavía no hay profes en el plantel.</td></tr>'}</tbody></table></div>
-    <div class="card-b"><small class="muted">Cada día tiene dos puntos: arriba mañana, abajo tarde. Pintado = libre.${isAdmin() ? ' Con <b>Editar</b> corregís lo que marcó un profe (por ejemplo, si te avisa a última hora que marcó mal), aunque la carga esté cerrada. Para ver <b>quién está libre esta semana</b> (para cubrir a alguien), mirá <a href="#" data-act="hortab" data-v="semana">Semana</a> o tocá la clase.' : ''}</small></div></div>`;
+      return `<tr><td><b>${esc(p.nombre)}</b>${p.user_id ? '' : '<br><small class="muted">todavía no entró a la app</small>'}${r?.nota ? `<br><small class="disp-nota">📝 ${esc(r.nota)}</small>` : ''}</td><td>${pillDisp(r)}</td>${DK.map(k => `<td><span class="dots" title="Mañana / Tarde"><i class="${d[k]?.['Mañana'] ? 'm' : ''}"></i><i class="${d[k]?.['Tarde'] ? 't' : ''}"></i></span></td>`).join('')}${isAdmin() ? `<td><button class="btn sm ghost" data-act="disp-editar" data-tipo="profe" data-id="${esc(p.id)}" aria-label="Editar la disponibilidad de ${esc(p.nombre)}">${ic('edit')}Editar</button></td>` : ''}</tr>`; }).join('') || '<tr><td colspan="10" class="muted">Todavía no hay profes en el plantel.</td></tr>'}</tbody></table></div>
+    <div class="card-b"><small class="muted">Cada día tiene dos puntos: arriba mañana, abajo tarde. Pintado = libre. <b>No puede</b> = avisó que esa semana no puede dar clases; 📝 = lo que escribió el profe.${isAdmin() ? ' Con <b>Editar</b> corregís lo que marcó un profe (por ejemplo, si te avisa a última hora que marcó mal), aunque la carga esté cerrada. Para ver <b>quién está libre esta semana</b> (para cubrir a alguien), mirá <a href="#" data-act="hortab" data-v="semana">Semana</a> o tocá la clase.' : ''}</small></div></div>`;
   return h;
 }
 // la dirección corrige la disponibilidad de un profe o de alguien de la oficina (aunque la carga esté cerrada)
@@ -3499,21 +3508,23 @@ function openDispEditar(tipo, id) {
   const ts = tipo === 'profe' ? TURNOS : OTURNOS.filter(t => filas.some(([, x]) => x.includes(t)));
   DE = { tipo, id, w, dias: JSON.parse(JSON.stringify(r?.dias || {})) };
   const D = DE.dias, nombre = tipo === 'profe' ? profN(id) : nomP(id);
-  openModal(`Disponibilidad de ${esc(nombre)}`, `<p class="muted" style="margin:0 0 10px">Semana del ${rangoSem(w.lunes)}${r?.enviado ? '' : ' · todavía no la había cargado'}. Marcá con una <b>X</b> los turnos en los que ${tipo === 'profe' ? 'puede dar clase' : 'puede trabajar'}. Al guardar queda como enviada.</p>
+  openModal(`Disponibilidad de ${esc(nombre)}`, `${r?.nota ? `<div class="banner" style="margin:0 0 10px">📝 ${esc(r.nota)}</div>` : ''}<p class="muted" style="margin:0 0 10px">Semana del ${rangoSem(w.lunes)}${r?.enviado ? noPuede(r) ? ' · había avisado que no puede' : '' : ' · todavía no la había cargado'}. Marcá con una <b>X</b> los turnos en los que ${tipo === 'profe' ? 'puede dar clase' : 'puede trabajar'}. Al guardar queda como enviada.</p>
     <table class="dispg"><thead><tr><th>Día</th>${ts.map(t => `<th>${t}${tipo === 'profe' ? `<br><small>${t === 'Mañana' ? '8 a 12' : '13:30 a 17:30'}</small>` : ''}</th>`).join('')}</tr></thead><tbody>${filas.map(([k, abre]) => `<tr><td><b>${DK_FULL[DK.indexOf(k)]}</b> <small class="muted">${dm(fDia(w.lunes, k))}</small></td>${ts.map(t => `<td>${abre.includes(t) ? `<button class="xb" data-act="de-x" data-d="${k}" data-t="${t}" aria-pressed="${!!D[k]?.[t]}" aria-label="${DK_FULL[DK.indexOf(k)]} ${t}">X</button>` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table>
     ${tipo === 'profe' && S.borr ? '<p class="muted" style="margin:12px 0 0">El horario de esta semana ya está armado: para que use esta disponibilidad, tocá <b>Volver a armar</b> (lo que fijaste a mano se respeta).</p>' : ''}`,
     `<button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="de-guardar">Guardar</button>`);
 }
 function cardMiDisp() {
   const w = S.semProf; if (!w) return '';
-  const est = estadoCarga(w); if (!S.dispDraft || S.dispDraft.sem !== w.id) S.dispDraft = { sem: w.id, dias: JSON.parse(JSON.stringify(S.miDisp?.dias || {})) };
-  const D = S.dispDraft.dias;
-  let h = `<div class="card"><div class="card-h"><div><h2>Tu disponibilidad</h2><small>Semana del ${rangoSem(w.lunes)}</small></div>${S.miDisp?.enviado ? pill('Enviada', 'ok') : pill('Sin enviar', 'pend')}</div><div class="card-b">`;
+  const est = estadoCarga(w); if (!S.dispDraft || S.dispDraft.sem !== w.id) S.dispDraft = { sem: w.id, dias: JSON.parse(JSON.stringify(S.miDisp?.dias || {})), nota: S.miDisp?.nota || '' };
+  const D = S.dispDraft.dias, np = noPuede(S.miDisp);
+  let h = `<div class="card"><div class="card-h"><div><h2>Tu disponibilidad</h2><small>Semana del ${rangoSem(w.lunes)}</small></div>${!S.miDisp?.enviado ? pill('Sin enviar', 'pend') : np ? pill('No podés', 'bad') : pill('Enviada', 'ok')}</div><div class="card-b">`;
+  if (np) h += `<div class="banner" style="margin:0 0 10px">Avisaste que esta semana <b>no podés</b> dar clases.${S.miDisp.nota ? ' 📝 ' + esc(S.miDisp.nota) : ''}${est === 'abierta' ? ' Si cambia, marcá tus turnos libres y volvé a enviar.' : ''}</div>`;
   if (est === 'antes') h += `<p class="muted" style="margin:0 0 10px">La carga abre el miércoles. Desde el miércoles marcás tus turnos libres.</p>`;
   else if (est === 'cerrada') h += `<p class="muted" style="margin:0 0 10px">La carga de esta semana ya cerró (sábado 17:00). Si todavía necesitás cargar, avisale a la dirección.</p>`;
   else h += `<p style="margin:0 0 10px">Marcá con una <b>X</b> los turnos en los que <b>sí</b> podés dar clase esa semana.</p>`;
-  h += `<table class="dispg"><thead><tr><th>Día</th><th>Mañana<br><small>8 a 12</small></th><th>Tarde<br><small>13:30 a 17:30</small></th></tr></thead><tbody>${DK.map((k, i) => `<tr><td><b>${DK_FULL[i]}</b> <small class="muted">${dm(fDia(w.lunes, k))}</small></td>${TURNOS.map(t => `<td><button class="xb" data-act="disp-x" data-d="${k}" data-t="${t}" aria-pressed="${!!D[k]?.[t]}" ${est !== 'abierta' ? 'disabled' : ''} aria-label="${DK_FULL[i]} ${t}">X</button></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-  if (est === 'abierta') h += `<div class="savebar"><small>${S.miDisp?.enviado ? 'Ya la enviaste. Podés cambiarla y volver a enviar hasta el sábado 17:00.' : 'Todavía no la enviaste.'}</small><button class="btn primary" data-act="disp-enviar">Enviar disponibilidad</button></div>`;
+  h += `<table class="dispg"><thead><tr><th>Día</th><th>Mañana<br><small>8 a 12</small></th><th>Tarde<br><small>13:30 a 17:30</small></th></tr></thead><tbody>${DK.map((k, i) => `<tr><td><b>${DK_FULL[i]}</b> <small class="muted">${dm(fDia(w.lunes, k))}</small></td>${TURNOS.map(t => `<td><button class="xb" data-act="disp-x" data-d="${k}" data-t="${t}" aria-pressed="${!!D[k]?.[t]}" ${est !== 'abierta' ? 'disabled' : ''} aria-label="${DK_FULL[i]} ${t}">X</button></td>`).join('')}</tr>`).join('')}</tbody></table>
+    <div class="fld" style="margin-top:12px"><label for="disp-nota">Observación <small class="muted" style="font-weight:400">(opcional · la ve la dirección)</small></label><textarea class="inp" id="disp-nota" rows="2" maxlength="500" data-in="disp-nota" ${est !== 'abierta' ? 'disabled' : ''} placeholder="Ej: el jueves tengo examen en la facu; esta semana estoy de viaje">${esc(S.dispDraft.nota || '')}</textarea></div></div>`;
+  if (est === 'abierta') h += `<div class="savebar"><small>${S.miDisp?.enviado ? 'Ya la enviaste. Podés cambiarla y volver a enviar hasta el sábado 17:00.' : 'Todavía no la enviaste.'}</small><div class="actions"><button class="btn" data-act="disp-nopuedo">No puedo esta semana</button><button class="btn primary" data-act="disp-enviar">Enviar disponibilidad</button></div></div>`;
   return h + `</div>`;
 }
 
@@ -4936,9 +4947,22 @@ const A = {
   'disp-x': el => { const d = el.dataset.d, t = el.dataset.t; const D = S.dispDraft?.dias; if (!D) return; D[d] = { 'Mañana': !!D[d]?.['Mañana'], 'Tarde': !!D[d]?.['Tarde'] }; D[d][t] = !D[d][t]; render(); },
   'disp-enviar': async el => {
     const w = S.semProf; if (!w || !S.miProf) return; const D = S.dispDraft?.dias || {}; const dias = {}; DK.forEach(k => (dias[k] = { 'Mañana': !!D[k]?.['Mañana'], 'Tarde': !!D[k]?.['Tarde'] }));
+    if (!nLibres(dias)) return A['disp-nopuedo']();   // sin ningún turno: es avisar que no puede
     el.classList.add('disabled');
-    const r = await run(S.sb.from('disponibilidad').upsert({ semana_id: w.id, profesor_id: S.miProf.id, dias, enviado: true, act: new Date().toISOString() }, { onConflict: 'semana_id,profesor_id' }), 'Disponibilidad enviada');
+    const r = await run(S.sb.from('disponibilidad').upsert({ semana_id: w.id, profesor_id: S.miProf.id, dias, nota: (S.dispDraft?.nota || '').trim().slice(0, 500) || null, enviado: true, act: new Date().toISOString() }, { onConflict: 'semana_id,profesor_id' }), 'Disponibilidad enviada');
     el.classList.remove('disabled'); if (r) await load(['semana']);
+  },
+  // avisar que esa semana no puede dar clases (con el motivo, opcional)
+  'disp-nopuedo': () => { const w = S.semProf; if (!w || !S.miProf) return;
+    openModal('Esta semana no puedo', `<p style="margin:0 0 10px">Vas a avisar que la semana del <b>${rangoSem(w.lunes)}</b> no podés dar clases. La dirección lo ve en la app y no te pone en el horario.${nLibres(S.dispDraft?.dias) ? ' Se borran los turnos que habías marcado.' : ''}</p>
+      <div class="fld"><label for="dnp-nota">¿Por qué? <small class="muted" style="font-weight:400">(opcional)</small></label><textarea class="inp" id="dnp-nota" rows="3" maxlength="500" placeholder="Ej: viaje, exámenes de la facu, trabajo">${esc(S.dispDraft?.nota || '')}</textarea></div>`,
+      `<button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="disp-nopuedo-ok">Avisar que no puedo</button>`); setTimeout(() => $('#dnp-nota')?.focus(), 50); },
+  'disp-nopuedo-ok': async el => {
+    const w = S.semProf; if (!w || !S.miProf) return; const dias = {}; DK.forEach(k => (dias[k] = { 'Mañana': false, 'Tarde': false }));
+    const nota = ($('#dnp-nota')?.value || '').trim().slice(0, 500) || null;
+    el.classList.add('disabled');
+    const r = await run(S.sb.from('disponibilidad').upsert({ semana_id: w.id, profesor_id: S.miProf.id, dias, nota, enviado: true, act: new Date().toISOString() }, { onConflict: 'semana_id,profesor_id' }), 'Listo: la dirección ya sabe que esta semana no podés');
+    el.classList.remove('disabled'); if (!r) return; closeModal(); S.dispDraft = null; await load(['semana']);
   },
   'prof-nuevo': () => openProfForm(null),
   'prof-editar': el => openProfForm(el.dataset.id),
@@ -5201,6 +5225,7 @@ const A = {
 };
 const IN = {
   'aj-calc': el => ajCalc(el),
+  'disp-nota': el => { if (S.dispDraft) S.dispDraft.nota = el.value; },
   'mt-prev': () => { matPrevia(); const e = $('#mt-err'); if (e) e.textContent = ''; },
   q: el => { S.ui.q = el.value; sched(); },
   actQ: el => { S.ui.actQ = el.value; sched(); },
