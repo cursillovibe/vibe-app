@@ -1031,6 +1031,19 @@ function statsGrupo(g) {
 const CFG = window.VIBE_CONFIG || {};
 const configurado = () => CFG.SUPABASE_URL && !/TU-PROYECTO/.test(CFG.SUPABASE_URL) && CFG.SUPABASE_ANON_KEY && !/PEGAR/.test(CFG.SUPABASE_ANON_KEY);
 const HASH0 = new URLSearchParams(location.hash.slice(1));
+const msgLinkMalo = d => /expired|invalid/i.test(d || '') ? 'El enlace ya venció o ya se usó. Pedí uno nuevo con "Olvidé mi contraseña" o avisá a la oficina.' : d;
+// El link del correo (invitación, olvidé mi contraseña) puede caer en la app que YA estaba abierta
+// (Android con la app instalada): el navegador solo cambia lo que va después del # y la app no se
+// vuelve a iniciar, así que el link se gastaba sin entrar. Si trae la sesión, recargamos para leerla;
+// si trae un error (link vencido), avisamos sin cerrar la sesión de quien ya estaba adentro.
+['popstate', 'hashchange'].forEach(ev => window.addEventListener(ev, e => {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('access_token')) { e.stopImmediatePropagation(); location.reload(); return; }
+  if (h.get('error_description') || h.get('error_code')) {
+    e.stopImmediatePropagation(); history.replaceState(null, '', location.pathname + location.search);
+    if (!S.session) { S.authView = 'login'; S.authOk = false; S.authMsg = msgLinkMalo(h.get('error_description') || h.get('error_code')); render(); }
+  }
+}));
 
 function errText(e) {
   const m = String(e?.message || e || '');
@@ -1169,7 +1182,7 @@ async function iniciar() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });   // para los avisos al celular
   if (['invite', 'recovery'].includes(HASH0.get('type'))) S.needPassword = true;
   if (CODIGO) { try { const { data } = await S.sb.rpc('info_link', { c: CODIGO }); S.linkInfo = (data && data[0]) || { invalido: true }; } catch (e) { S.linkInfo = { invalido: true }; } }
-  if (HASH0.get('error_description')) S.authMsg = /expired|invalid/i.test(HASH0.get('error_description')) ? 'El enlace ya venció o ya se usó. Pedí uno nuevo con "Olvidé mi contraseña" o avisá a la oficina.' : HASH0.get('error_description');
+  if (HASH0.get('error_description')) S.authMsg = msgLinkMalo(HASH0.get('error_description'));
   S.sb.auth.onAuthStateChange((ev, session) => {
     if (ev === 'PASSWORD_RECOVERY') S.needPassword = true;
     const antes = S.session?.user?.id; S.session = session;
@@ -1177,6 +1190,8 @@ async function iniciar() {
     if (session && session.user.id !== antes) setTimeout(entrar, 0);
   });
   const { data } = await S.sb.auth.getSession();
+  // el error del link ya se leyó: lo sacamos de la dirección para que recargar no cierre la sesión después
+  if (HASH0.get('error_description') || HASH0.get('error_code')) history.replaceState(null, '', location.pathname + location.search);
   S.session = data.session;
   if (S.session) await entrar(); else render();
 }
