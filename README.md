@@ -109,6 +109,13 @@ En **Caja chica** (dirección y oficina; resumen en el Inicio de las dos): la pl
 - **Orden de los grupos**: la dirección mueve cada grupo con las flechas **▲▼** de su bloque, en el borrador (Armar horario) y en la Semana publicada. Sube o baja entre los grupos que se ven en esa pantalla; el orden se guarda para todos (`grupos.orden`, con `ordenar_grupos()`), y lo siguen la imagen para el grupo, los mensajes y las listas. No cambia quién recibe los mejores profes (eso es "prioridad"). Reordenar no se anota en la Actividad. Archivo `supabase/orden-grupos.sql`.
 - **Horas de clase de cada grupo**: en **Editar grupo → Horas de clase** se pone a qué hora empieza y termina la mañana y la tarde de ese grupo (sin cargar: 8:00 a 12:00 y 13:30 a 17:30). Se guardan en `grupos.horas` (`{"Mañana":{"ini":"08:00","fin":"12:00"},"Tarde":{"ini":"14:00","fin":"18:00"}}`; la base no acepta un fin antes del inicio). Salen en el título de cada grupo en el horario, en la imagen para alumnos y para profes, en el mensaje a cada profe, en Mi horario (alumno) y en las clases del profe; los avisos al celular de la noche y la mañana dicen esa hora, los de marcar entrada y salida llegan a esa hora, y la evaluación de la clase abre a esa hora. Archivo `supabase/horas-grupo.sql`.
 
+## Corregir solo las primeras preguntas de la hoja
+
+- En la **clave de respuestas**, **Preguntas que se corrigen**: "Las primeras 10 / 20 / 30…", "Todas" o cualquier número. Pensado para la hoja de Becas (40 ítems) en exámenes de 20: solo cuentan las primeras N, el puntaje máximo del examen pasa a ser N y las marcas de más abajo no cuentan (tampoco las marcas dudosas de ahí).
+- Al guardar se recalculan las hojas ya leídas. La pantalla de corregir dice "20 de 40 preguntas"; la hoja de cada alumno muestra solo esas y "se corrigen las primeras 20 de 40".
+- Si se escanea una hoja-clave con solo las primeras 10, 20, 30… llenas y el resto en blanco, la app pasa sola a corregir esas (lo avisa).
+- La clave guardada tiene tantas letras como preguntas se corrigen (todas las filas igual); `examen_claves.preguntas` = esa cantidad. Archivo `supabase/clave-primeras.sql` (reemplaza `guardar_clave`; mantiene las anuladas).
+
 ## Anular una pregunta del examen
 
 - En la **clave de respuestas** (Corregir con la cámara → Clave), cada pregunta tiene **Anular**. Una pregunta anulada le da el punto a todos los que rindieron con la hoja, marcaran lo que marcaran (también en blanco o con doble marca). El puntaje máximo no cambia. Volver a tocar **Anulada** recupera la letra que tenía; tocar una letra también la des-anula. No se pueden anular todas las preguntas de una fila.
@@ -209,6 +216,7 @@ supabase/feriados-grupo.sql  feriado de un solo grupo en una semana (también es
 supabase/clase-notas.sql  indicaciones de la clase y nota para el próximo profe (también está en schema.sql)
 supabase/disp-nota.sql  "no puedo esta semana" y observación en la disponibilidad (también está en schema.sql)
 supabase/clave-anular.sql  anular preguntas en la clave del examen: punto para todos (también está en schema.sql)
+supabase/clave-primeras.sql  corregir solo las primeras N preguntas de la hoja (también está en schema.sql)
 omr.js                  hoja de respuestas VIBE: el PDF para imprimir y el lector de la cámara
 supabase/importar-horarios.sql  trae los datos de la app vibe-horarios
 supabase/functions/     invitar (manda invitaciones), notificar (avisa fichas nuevas) y push (avisos al celular)
