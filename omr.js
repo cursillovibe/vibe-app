@@ -375,10 +375,11 @@
     }
   }
 
+  // clave: una letra por pregunta; 'x' = pregunta anulada (el punto va para todos, marcaran lo que marcaran)
   function corregir(resp, clave) {
-    let buenas = 0, mal = 0, blancas = 0, dobles = 0;
-    for (let i = 0; i < clave.length; i++) { const r = resp[i] || '-'; if (r === clave[i]) buenas++; else if (r === '-') blancas++; else if (r === '*') dobles++; else mal++; }
-    return { buenas, mal, blancas, dobles };
+    let buenas = 0, mal = 0, blancas = 0, dobles = 0, anuladas = 0;
+    for (let i = 0; i < clave.length; i++) { const r = resp[i] || '-'; if (clave[i] === 'x') { buenas++; anuladas++; } else if (r === clave[i]) buenas++; else if (r === '-') blancas++; else if (r === '*') dobles++; else mal++; }
+    return { buenas, mal, blancas, dobles, anuladas };
   }
 
   const OMR = { FORMATOS, LETRAS, layout, pdf, gris, leer, corregir, homografia, proyectar, _buscarMarcas: buscarMarcas };

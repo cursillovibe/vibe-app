@@ -478,6 +478,12 @@ body.omr-on{overflow:hidden}
 .kq-r button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 .kq-r.falta b{color:var(--bad)}
 .kq-r.dud{background:var(--late-soft)}
+.kq.kq-clave{grid-template-columns:repeat(auto-fill,minmax(318px,1fr))}
+.kq-r button.kq-anul{width:auto;height:30px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:600;color:var(--muted);margin-left:2px}
+.kq-r button.kq-anul[aria-pressed="true"]{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)}
+.kq-r.anul b{color:var(--muted);text-decoration:line-through}
+.kq-clave .kq-r.anul button:not(.kq-anul){opacity:.35}
+.hd-r.anul{background:var(--ok-soft);border-color:var(--ok);border-style:dashed;color:var(--ok)}
 .kq.hd{grid-template-columns:repeat(auto-fill,minmax(112px,1fr));margin-top:8px}
 .kq.hd .hd-r{width:44px;border-radius:10px}
 .hd-r.bien{background:var(--ok-soft);border-color:var(--ok);color:var(--ok)}
@@ -2754,7 +2760,7 @@ async function exportSimPDF(sid) {
 }
 
 /* ---------- corrección con la cámara (hoja de respuestas VIBE, ver omr.js) ---------- */
-const OMR_V = '2';
+const OMR_V = '3';
 function loadOMR() {
   if (window.OMR) return Promise.resolve();
   return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'omr.js?v=' + OMR_V; s.onload = res; s.onerror = () => rej(new Error('No se pudo cargar el lector de hojas. Revisá la conexión.')); document.head.appendChild(s); });
@@ -2821,15 +2827,27 @@ function ocClave() {
     <div class="fld"><label>Filas (versiones del examen)</label><div class="chips" id="oc-filas"></div><span class="hint">Si todos rinden el mismo examen, dejá solo la Fila 1. La hoja de ${esc(f.nombre)} tiene ${nFilas(E.fid)} filas.</span></div>
     <div class="omr-acts"><button class="btn" data-act="oc-kscan">${ic('camera')}Escanear una hoja con la clave</button><button class="btn" data-act="hoja-pdf" data-v="${E.fid}" data-id="${esc(OC.eid)}">${ic('download')}Hoja para imprimir</button>${ks.length > 1 ? `<button class="btn" data-act="oc-fila-menos">${ic('trash')}Quitar la fila ${E.fila}</button>` : ''}</div>
     <div class="card-h" style="margin:14px 0 8px"><h2>Fila ${E.fila}</h2><small id="oc-falt"></small></div>
-    <div class="kq">${E.filas[E.fila].map((v, q) => `<div class="kq-r${!v ? ' falta' : ''}${(E.dud[E.fila] || []).includes(q) ? ' dud' : ''}"><b>${q + 1}</b>${[...LET.slice(0, f.opciones)].map(l => `<button data-act="oc-k" data-q="${q}" data-v="${l}" aria-pressed="${v === l}">${l.toUpperCase()}</button>`).join('')}</div>`).join('')}</div>
+    <p class="muted" style="margin:0 0 10px;font-size:13px">¿Una pregunta salió mal? Tocá <b>Anular</b>: todos reciben ese punto, marcaran lo que marcaran. Si ya corregiste hojas, al guardar se recalculan sus notas.</p>
+    <div class="kq kq-clave">${E.filas[E.fila].map((v, q) => ocKRow(q)).join('')}</div>
   </div>
   <div class="omr-foot"><button class="btn primary" data-act="oc-clave-ok">${OC.clave ? 'Guardar clave' : 'Guardar clave y empezar a corregir'}</button></div>`;
   ocClaveCuentas();
 }
+// una pregunta de la clave: letras + Anular ('x' = anulada, punto para todos)
+function ocKRow(q) {
+  const E = OC.edit, f = OMR.FORMATOS[E.fid], v = E.filas[E.fila][q], an = v === 'x';
+  return `<div class="kq-r${!v ? ' falta' : ''}${an ? ' anul' : ''}${(E.dud[E.fila] || []).includes(q) ? ' dud' : ''}"><b>${q + 1}</b>${[...LET.slice(0, f.opciones)].map(l => `<button data-act="oc-k" data-q="${q}" data-v="${l}" aria-pressed="${v === l}">${l.toUpperCase()}</button>`).join('')}<button class="kq-anul" data-act="oc-anul" data-q="${q}" aria-pressed="${an}" title="${an ? 'Anulada: todos reciben el punto. Tocá para volver a la respuesta.' : 'Anular esta pregunta: todos reciben el punto'}">${an ? 'Anulada' : 'Anular'}</button></div>`;
+}
+function ocKSet(el, q, v) {
+  const E = OC.edit; E.filas[E.fila][q] = v;
+  if (E.dud[E.fila]) E.dud[E.fila] = E.dud[E.fila].filter(x => x !== q);
+  el.closest('.kq-r').outerHTML = ocKRow(q); ocClaveCuentas();
+}
+const nAnul = a => a.filter(x => x === 'x').length;
 function ocClaveCuentas() {
-  const E = OC.edit, f = OMR.FORMATOS[E.fid], ks = Object.keys(E.filas).map(Number).sort(), falt = E.filas[E.fila].filter(x => !x).length;
-  $('#oc-filas').innerHTML = ks.map(k => { const fa = E.filas[k].filter(x => !x).length; return `<button class="chip" data-act="oc-fila" data-v="${k}" aria-pressed="${k === E.fila}">Fila ${k}${fa ? ` · faltan ${fa}` : ' ✓'}</button>`; }).join('') + (ks.length < nFilas(E.fid) ? `<button class="chip" data-act="oc-fila-mas">+ Otra fila</button>` : '');
-  $('#oc-falt').textContent = falt ? `Faltan ${falt} de ${f.preguntas}` : `Completa (${f.preguntas})`;
+  const E = OC.edit, f = OMR.FORMATOS[E.fid], ks = Object.keys(E.filas).map(Number).sort(), falt = E.filas[E.fila].filter(x => !x).length, an = nAnul(E.filas[E.fila]);
+  $('#oc-filas').innerHTML = ks.map(k => { const fa = E.filas[k].filter(x => !x).length, na = nAnul(E.filas[k]); return `<button class="chip" data-act="oc-fila" data-v="${k}" aria-pressed="${k === E.fila}">Fila ${k}${fa ? ` · faltan ${fa}` : ' ✓'}${na ? ` · ${na} anulada${na > 1 ? 's' : ''}` : ''}</button>`; }).join('') + (ks.length < nFilas(E.fid) ? `<button class="chip" data-act="oc-fila-mas">+ Otra fila</button>` : '');
+  $('#oc-falt').textContent = (falt ? `Faltan ${falt} de ${f.preguntas}` : `Completa (${f.preguntas})`) + (an ? ` · ${an} anulada${an > 1 ? 's' : ''}` : '');
 }
 function ocClaveLeida(r) {
   const E = OC.edit; ocBip(true);
@@ -2995,9 +3013,9 @@ function hojaDetalle(it, clave, her, onSave, onDescartar) {
 function hdPintar() {
   const k = HD.fila ? HD.clave.claves[HD.fila] : null, f = OMR.FORMATOS[HD.clave.formato];
   const fl = $('#hd-filas'); if (fl) fl.innerHTML = Object.keys(HD.clave.claves).map(Number).sort().map(n => `<button class="chip" data-act="hd-fila" data-v="${n}" aria-pressed="${n === HD.fila}">Fila ${n}</button>`).join('');
-  $('#hd-q').innerHTML = HD.resp.map((r, q) => `<div class="kq-r${(HD.it.dudosas || []).includes(q) ? ' dud' : ''}"><b>${q + 1}</b><button class="hd-r ${!k ? '' : r === k[q] ? 'bien' : r === '-' ? 'blanco' : 'mal'}" data-act="hd-q" data-q="${q}">${r === '-' ? '–' : r === '*' ? '2×' : r.toUpperCase()}</button><span class="hd-k">${k ? k[q].toUpperCase() : ''}</span></div>`).join('');
+  $('#hd-q').innerHTML = HD.resp.map((r, q) => { const an = k && k[q] === 'x'; return `<div class="kq-r${(HD.it.dudosas || []).includes(q) ? ' dud' : ''}${an ? ' anul' : ''}"><b>${q + 1}</b><button class="hd-r ${!k ? '' : an ? 'anul' : r === k[q] ? 'bien' : r === '-' ? 'blanco' : 'mal'}" data-act="hd-q" data-q="${q}"${an ? ' title="Pregunta anulada: punto para todos"' : ''}>${r === '-' ? '–' : r === '*' ? '2×' : r.toUpperCase()}</button><span class="hd-k"${an ? ' title="Anulada"' : ''}>${k ? (an ? '⊘' : k[q].toUpperCase()) : ''}</span></div>`; }).join('');
   const c = k ? OMR.corregir(HD.resp.join(''), k) : null, p = c ? Math.round(c.buenas / f.preguntas * 100) : 0;
-  $('#hd-sum').innerHTML = c ? `<span class="nt">${c.buenas}<small>/${f.preguntas}</small></span> ${pill(p + '%', p >= APRUEBA ? 'ok' : 'bad')} <small class="muted">${c.mal} mal · ${c.blancas} en blanco · ${c.dobles} con doble marca</small>` : '<small class="bad-t">Elegí la fila del examen para corregir.</small>';
+  $('#hd-sum').innerHTML = c ? `<span class="nt">${c.buenas}<small>/${f.preguntas}</small></span> ${pill(p + '%', p >= APRUEBA ? 'ok' : 'bad')} <small class="muted">${c.mal} mal · ${c.blancas} en blanco · ${c.dobles} con doble marca${c.anuladas ? ` · ${c.anuladas} anulada${c.anuladas > 1 ? 's' : ''} (⊘, punto para todos)` : ''}</small>` : '<small class="bad-t">Elegí la fila del examen para corregir.</small>';
 }
 async function verHoja(eid, aid) {
   const e = S.exams[eid], h = e?.hojas?.[aid]; if (!h) return;
@@ -5116,14 +5134,17 @@ const A = {
   'oc-editclave': () => { OC.edit = null; ocClave(); },
   'oc-kscan': () => ocEscanear('clave'),
   'oc-kvolver': () => ocClave(),
-  'oc-fmt': el => { const E = OC.edit, f = OMR.FORMATOS[el.dataset.v]; E.fid = f.id; Object.keys(E.filas).forEach(k => { if (+k > nFilas(f.id) && Object.keys(E.filas).length > 1) delete E.filas[k]; }); if (!E.filas[E.fila]) E.fila = Math.min(...Object.keys(E.filas).map(Number)); Object.keys(E.filas).forEach(k => { E.filas[k] = Array.from({ length: f.preguntas }, (_, i) => LET.slice(0, f.opciones).includes(E.filas[k][i] || '-') ? E.filas[k][i] : ''); }); E.dud = {}; ocClave(); },
+  'oc-fmt': el => { const E = OC.edit, f = OMR.FORMATOS[el.dataset.v]; E.fid = f.id; Object.keys(E.filas).forEach(k => { if (+k > nFilas(f.id) && Object.keys(E.filas).length > 1) delete E.filas[k]; }); if (!E.filas[E.fila]) E.fila = Math.min(...Object.keys(E.filas).map(Number)); Object.keys(E.filas).forEach(k => { E.filas[k] = Array.from({ length: f.preguntas }, (_, i) => (LET.slice(0, f.opciones) + 'x').includes(E.filas[k][i] || '-') ? E.filas[k][i] : ''); }); E.dud = {}; ocClave(); },
   'oc-fila': el => { OC.edit.fila = +el.dataset.v; ocClave(); },
   'oc-fila-mas': () => { const E = OC.edit, ks = Object.keys(E.filas).map(Number); const k = [1, 2, 3, 4].slice(0, nFilas(E.fid)).find(x => !ks.includes(x)); if (!k) return; E.filas[k] = Array(OMR.FORMATOS[E.fid].preguntas).fill(''); E.fila = k; ocClave(); },
   'oc-fila-menos': () => { const E = OC.edit; if (Object.keys(E.filas).length < 2) return; confirmDlg(`¿Quitar la clave de la fila ${E.fila}?`, 'Quitar', () => { delete E.filas[E.fila]; delete E.dud[E.fila]; E.fila = Math.min(...Object.keys(E.filas).map(Number)); ocClave(); }); },
-  'oc-k': el => { const E = OC.edit, q = +el.dataset.q, v = el.dataset.v; E.filas[E.fila][q] = E.filas[E.fila][q] === v ? '' : v; const row = el.parentElement; row.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === E.filas[E.fila][q]))); row.classList.toggle('falta', !E.filas[E.fila][q]); row.classList.remove('dud'); ocClaveCuentas(); },
+  'oc-k': el => { const E = OC.edit, q = +el.dataset.q, v = el.dataset.v; ocKSet(el, q, E.filas[E.fila][q] === v ? '' : v); },
+  // anular una pregunta (punto para todos); al volver a tocar, recupera la letra que tenía
+  'oc-anul': el => { const E = OC.edit, q = +el.dataset.q, cur = E.filas[E.fila][q], prev = (E.prev ||= {}); if (cur === 'x') ocKSet(el, q, prev[E.fila + ':' + q] || ''); else { if (cur) prev[E.fila + ':' + q] = cur; ocKSet(el, q, 'x'); } },
   'oc-clave-ok': async el => {
     const E = OC.edit, f = OMR.FORMATOS[E.fid], ks = Object.keys(E.filas).map(Number).sort();
     const inc = ks.find(k => E.filas[k].some(x => !x)); if (inc) { E.fila = inc; ocClave(); toast(`Falta completar la fila ${inc}: ${E.filas[inc].filter(x => !x).length} respuesta(s).`, 'error'); return; }
+    const tod = ks.find(k => E.filas[k].every(x => x === 'x')); if (tod) { E.fila = tod; ocClave(); toast(`En la fila ${tod} están anuladas todas las preguntas.`, 'error'); return; }
     const cl = {}; ks.forEach(k => { cl[k] = E.filas[k].join(''); });
     el.classList.add('disabled');
     const { data, error } = await S.sb.rpc('guardar_clave', { eid: OC.eid, fmt: E.fid, cl });
